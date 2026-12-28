@@ -45,6 +45,15 @@ Lab532-VisionResearchKit/
 
 ---
 
+## 可视化科研工作台（`vrk dash` v0.5.0）
+
+单端口 `8765` 零依赖 Web 界面已同时覆盖 **实时监控 + 点选式科研工作台**（无需额外安装 Streamlit/Node，所有读写严格限制在已配置根目录内，每个操作卡片均附等效 CLI 一键复制）：
+
+| 形式 | 覆盖功能 |
+| :--- | :--- |
+| **网页点选（GUI）** | 磁盘/GPU（含 60s 空闲防抖）/tmux/曲线/HTML 聚合/多模态 A-B（支持一键带入 QC）；通用目录文件拾取器；动态质检（异步后台任务 + 一键打开检视网页）；血缘护照生成与口径校验；实验账本增删查与 MD 复制；LaTeX 机审、框图体检预览、离线 16:9 幻灯片生成、BenchCard 对比；算子/粘贴 `print(model)` 体检；2 轮熔断辩论与破局透镜；`check-repo` 安全扫描 |
+| **保留终端（CLI）** | `vrk hw profile --factory pkg:fn`（动态执行用户模型代码与指定 GPU）、`vrk new task\|modality\|state`（AI 扩展脚手架）、`vrk passport pack`（大文件发布打包）、`vrk config init` / 启动训练 |
+
 ## 常用命令速查
 
 ```bash
@@ -124,6 +133,7 @@ vrk check-repo .
 | Phase 2 | 更名 `Lab532-VisionResearchKit` + 四层架构 + `core/viz`（零 cv2 + 网格/探针/快照）+ `modalities/`（RGB/RAW/Event/Video）+ `vrk dash` v0.2（日志去重 + 在线 EV 预览）+ `new` / `check-repo` / `AGENTS.md` | **DONE** |
 | Phase 3 | `core/qc`（动态 Worst-K 异常挖掘）+ `core/passport`（血缘护照/账本/打包）+ 6 个内置任务插件（`denoising` / `super_res` / `demoire` / `hdr` / `raw_compress` / `video_restore`） | **DONE** |
 | Phase 4 | `core/paper`（tex_lint / paperfig SVG+Draw.io / slide_kit / bench_card）+ `core/hw`（算子/FPGA 体检）+ `core/debate`（2 轮熔断双 AI 评审） | **DONE** |
+| Phase 5 | `core/dash` 可视化科研工作台（`actions.py` + `static/{index.html,style.css,app.js}` + 后台任务 + 路径拾取器 + GPU 60s 空闲告警防抖） | **DONE** |
 
 ---
 

@@ -16,7 +16,8 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from ... import __version__
 from ...config import KitConfig
-from ...registry import REGISTRY
+from ...registry import REGISTRY, check_optional_deps
+from .actions import ACTION_ROUTES, JobManager, browse_directory
 from .collectors import (
     build_alerts,
     capture_tmux_pane,
@@ -47,13 +48,19 @@ _EXTRA_MIME = {
 _DIRECT_IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 
+_MAX_POST_BYTES = 2 * 1024 * 1024
+
+
 class DashState:
-    def __init__(self, config: KitConfig) -> None:
+    def __init__(self, config: KitConfig, gpu_idle_debounce_sec: float = 60.0) -> None:
         self.config = config
         self.roots: List[pathlib.Path] = [pathlib.Path(r).resolve() for r in config.normalized_roots()]
         self._lock = threading.Lock()
         self._run_map: Dict[str, pathlib.Path] = {}
         self._preview_cache: Dict[Tuple[str, int, str, float], Tuple[bytes, str]] = {}
+        self.gpu_idle_debounce_sec = max(0.0, float(gpu_idle_debounce_sec))
+        self._gpu_idle_since: Dict[int, float] = {}
+        self.jobs = JobManager()
         try:
             self.hostname = socket.gethostname()
         except OSError:
@@ -79,14 +86,44 @@ class DashState:
             path = self._run_map.get(run_id)
         return path if (path is not None and path.is_file()) else None
 
+    def apply_gpu_idle_debounce(self, gpus: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
+        """Debounce `idle_with_vram` alerts so brief validation pauses do not trigger false alarms."""
+        if not gpus.get("available"):
+            return gpus
+        ts = time.time() if now is None else float(now)
+        with self._lock:
+            seen_indices = set()
+            for g in gpus.get("gpus", []):
+                idx = int(g.get("index", 0))
+                seen_indices.add(idx)
+                raw_idle = int(g.get("mem_used_mib") or 0) > 2000 and int(g.get("util_pct") or 0) <= 2
+                if raw_idle:
+                    since = self._gpu_idle_since.setdefault(idx, ts)
+                    dur = max(0.0, ts - since)
+                    confirmed = dur >= self.gpu_idle_debounce_sec
+                    g["idle_duration_sec"] = round(dur, 1)
+                    g["idle_pending"] = not confirmed
+                    g["idle_with_vram"] = confirmed
+                else:
+                    self._gpu_idle_since.pop(idx, None)
+                    g["idle_duration_sec"] = 0.0
+                    g["idle_pending"] = False
+                    g["idle_with_vram"] = False
+            for stale in list(self._gpu_idle_since.keys()):
+                if stale not in seen_indices:
+                    self._gpu_idle_since.pop(stale, None)
+        return gpus
+
     def resolve_safe(self, root_idx: int, rel_path: str) -> Tuple[Optional[pathlib.Path], str]:
         if root_idx < 0 or root_idx >= len(self.roots):
             return None, "invalid root index"
         root = self.roots[root_idx]
-        decoded = unquote(rel_path).replace("\\", "/")
+        decoded = unquote(rel_path or "").replace("\\", "/")
         if "\x00" in decoded:
             return None, "invalid path"
         cleaned = decoded.lstrip("/")
+        if not cleaned or cleaned == ".":
+            return root, ""
         if cleaned.startswith("../") or "/../" in cleaned or cleaned == "..":
             return None, "path traversal blocked"
         try:
@@ -138,7 +175,7 @@ class DashState:
             warn_pct=self.config.disk_warn_pct,
             crit_pct=self.config.disk_crit_pct,
         )
-        gpus = collect_gpus()
+        gpus = self.apply_gpu_idle_debounce(collect_gpus())
         tmux = collect_tmux()
         experiments = discover_experiments(root_strs, max_depth=self.config.max_scan_depth)
         self.refresh_run_map(experiments)
@@ -206,8 +243,62 @@ def make_handler(state: DashState):
                 self._send_bytes(HTTPStatus.OK, index_file.read_bytes(), "text/html; charset=utf-8")
                 return
 
+            if path.startswith("/static/"):
+                raw_name = unquote(path[len("/static/") :])
+                if not raw_name or "/" in raw_name or "\\" in raw_name or ".." in raw_name or "\x00" in raw_name:
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "invalid static path"})
+                    return
+                static_root = STATIC_DIR.resolve()
+                target = (static_root / raw_name).resolve()
+                try:
+                    target.relative_to(static_root)
+                except ValueError:
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "path traversal blocked"})
+                    return
+                if not target.is_file():
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "static file not found"})
+                    return
+                self._send_bytes(HTTPStatus.OK, target.read_bytes(), _guess_mime(target), cache_control="no-store")
+                return
+
             if path == "/api/overview":
                 self._send_json(HTTPStatus.OK, state.build_overview(self._active_port()))
+                return
+
+            if path == "/api/plugins":
+                self._send_json(HTTPStatus.OK, {
+                    "modalities": REGISTRY.list_modalities(),
+                    "tasks": REGISTRY.list_tasks(),
+                    "deps": check_optional_deps(),
+                })
+                return
+
+            if path == "/api/browse":
+                try:
+                    root_idx = int(qs.get("root", ["0"])[0])
+                except ValueError:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid root index"})
+                    return
+                rel_p = qs.get("path", [""])[0]
+                kind = qs.get("kind", ["all"])[0]
+                exts_raw = qs.get("exts", [""])[0]
+                exts = [e.strip() for e in exts_raw.split(",") if e.strip()] if exts_raw else None
+                code, payload = browse_directory(state, root_idx, rel_p, kind=kind, exts=exts)
+                self._send_json(code, payload)
+                return
+
+            if path == "/api/jobs":
+                jobs = state.jobs.list_jobs()
+                self._send_json(HTTPStatus.OK, {"jobs": jobs, "count": len(jobs)})
+                return
+
+            if path.startswith("/api/jobs/"):
+                job_id = unquote(path[len("/api/jobs/") :]).strip("/")
+                job = state.jobs.get(job_id)
+                if job is None:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "job not found"})
+                    return
+                self._send_json(HTTPStatus.OK, job)
                 return
 
             if path == "/api/preview":
@@ -352,6 +443,40 @@ def make_handler(state: DashState):
                 return
 
             self._send_json(HTTPStatus.NOT_FOUND, {"error": f"not found: {path}"})
+
+        def do_POST(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            path = parsed.path
+            handler_fn = ACTION_ROUTES.get(path)
+            if handler_fn is None:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": f"unknown action endpoint: {path}"})
+                return
+            try:
+                content_len = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid Content-Length"})
+                return
+            if content_len < 0 or content_len > _MAX_POST_BYTES:
+                self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "request body too large (max 2 MiB)"})
+                return
+            raw = self.rfile.read(content_len) if content_len > 0 else b"{}"
+            try:
+                body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"invalid JSON body: {exc}"})
+                return
+            if not isinstance(body, dict):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "JSON body must be an object"})
+                return
+            try:
+                code, payload = handler_fn(state, body)
+                self._send_json(code, payload)
+            except ImportError as exc:
+                self._send_json(HTTPStatus.NOT_IMPLEMENTED, {"error": str(exc)})
+            except (FileNotFoundError, KeyError, ValueError) as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            except Exception as exc:
+                self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"{type(exc).__name__}: {exc}"})
 
     return DashRequestHandler
 

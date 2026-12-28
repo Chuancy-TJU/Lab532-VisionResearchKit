@@ -1,0 +1,613 @@
+(() => {
+  const COLORS = ["#4c9aff","#ff6b6b","#2ecc71","#f5a623","#c084fc","#22d3ee","#fb7185","#a3e635"];
+  const state = {
+    overview:null, plugins:null, selectedRuns:new Set(), runMetricsCache:{},
+    htmlItems:[], visDirs:[], abPairs:[], abIndex:0, abMode:"slider", abShowA:true,
+    abSplit:50, abZoomIdx:0, abZooms:[1,2,3], abEv:0, activeLogRunId:null,
+    chartData:null, activeTab:"overview",
+    lastLedgerMd:"", lastTexlintMd:"", lastTexlintReport:null, lastTexlintFilter:"all",
+    lastBenchMd:"", lastDebateBrief:"",
+    picker:{ rootInputId:null, targetInputId:null, kind:"all", exts:"", rootIdx:0, relPath:"", parentPath:"", entries:[] },
+    qcPollTimer:null,
+  };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  const fmtTime = (ts) => ts ? new Date(ts * 1000).toLocaleString("zh-CN", { hour12:false }) : "-";
+  const fmtNum = (v) => { if (v==null) return "-"; if (typeof v==="string") return v; if (v===0) return "0"; return (Math.abs(v)>=100 || Math.abs(v)<0.001) ? v.toExponential(2) : Number(v).toPrecision(4); };
+
+  function toast(msg) {
+    const el = $("toast"); el.textContent = msg; el.classList.add("show");
+    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 1800);
+  }
+  async function copyText(txt) {
+    try { await navigator.clipboard.writeText(txt); toast("已复制到剪贴板"); }
+    catch {
+      const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta);
+      ta.select(); document.execCommand("copy"); ta.remove(); toast("已复制");
+    }
+  }
+  function renderCli(containerId, cmd) {
+    const el = $(containerId); if (!el) return;
+    if (!cmd) { el.innerHTML = ""; return; }
+    el.innerHTML = `<div class="cli-bar"><span class="muted">CLI</span><code>${esc(cmd)}</code><button class="btn sm" data-copy-raw="1">复制</button></div>`;
+    el.querySelector("[data-copy-raw]").addEventListener("click", () => copyText(cmd));
+  }
+  document.querySelectorAll("[data-copy-target]").forEach((btn) => btn.addEventListener("click", () => {
+    const t = $(btn.dataset.copyTarget); if (t) copyText(t.textContent.trim());
+  }));
+  document.querySelectorAll("[data-close-drawer]").forEach((btn) => btn.addEventListener("click", () => {
+    const t = $(btn.dataset.closeDrawer); if (t) t.classList.remove("open");
+  }));
+
+  async function apiGet(url) {
+    const res = await fetch(url, { cache:"no-store" });
+    const data = await res.json().catch(() => ({ error:`HTTP ${res.status}` }));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+  async function apiPost(url, body) {
+    const res = await fetch(url, {
+      method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify(body || {}),
+    });
+    const data = await res.json().catch(() => ({ error:`HTTP ${res.status}` }));
+    if (!res.ok) {
+      const err = new Error(data.error || `HTTP ${res.status}`);
+      err.status = res.status; err.data = data; throw err;
+    }
+    return data;
+  }
+
+  // Theme & Tabs
+  document.documentElement.setAttribute("data-theme", localStorage.getItem("vrk_theme") || "dark");
+  $("btn-theme").addEventListener("click", () => {
+    const nxt = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", nxt); localStorage.setItem("vrk_theme", nxt); renderCurves();
+  });
+  function switchTab(tab) {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + tab));
+    state.activeTab = tab;
+    if (tab === "html" && !state.htmlItems.length) loadHtmlFiles(false);
+    if (tab === "ab" && !state.visDirs.length) loadVisDirs(false);
+    if (tab === "curves") renderCurves();
+    if ((tab === "qc" || tab === "data") && !state.plugins) loadPlugins();
+  }
+  document.querySelectorAll(".tab-btn").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+  document.querySelectorAll(".sub-tabs").forEach((group) => {
+    group.querySelectorAll(".sub-tab-btn").forEach((btn) => btn.addEventListener("click", () => {
+      group.querySelectorAll(".sub-tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      const parent = group.parentElement;
+      parent.querySelectorAll(":scope > .sub-panel").forEach((p) => p.classList.toggle("active", p.id === "sub-" + btn.dataset.sub));
+    }));
+  });
+
+  function populateRootSelects(roots) {
+    const opts = roots.map((r, i) => `<option value="${i}" title="${esc(r)}">R${i}</option>`).join("");
+    document.querySelectorAll("select.root-sel").forEach((sel) => {
+      const prev = sel.value; sel.innerHTML = opts;
+      if (prev && Number(prev) < roots.length) sel.value = prev;
+    });
+    const bmRoot = $("bm-root");
+    if (bmRoot) {
+      bmRoot.innerHTML = roots.map((r, i) => `<option value="${i}">R${i}: ${esc(r)}</option>`).join("");
+    }
+  }
+
+  async function loadPlugins() {
+    try {
+      const data = await apiGet("/api/plugins");
+      state.plugins = data;
+      const sel = $("qc-task"), prev = sel.value;
+      sel.innerHTML = (data.tasks || []).map((t) => `<option value="${esc(t.name)}">${esc(t.name)} — ${esc(t.description)}</option>`).join("");
+      if (prev) sel.value = prev;
+    } catch (err) {
+      $("qc-task").innerHTML = `<option value="denoising">denoising</option><option value="demoire">demoire</option>`;
+    }
+  }
+
+  // Overview
+  async function loadOverview() {
+    try {
+      const data = await apiGet("/api/overview");
+      state.overview = data; renderOverview(data); populateRootSelects(data.roots || []);
+      if (!state.selectedRuns.size) {
+        const defs = data.experiments.filter((e) => e.status === "running").slice(0, 2);
+        (defs.length ? defs : data.experiments.slice(0, 1)).forEach((e) => state.selectedRuns.add(e.id));
+        if (state.activeTab === "curves") fetchSelectedMetrics();
+      }
+      renderCurveRunPicker(data.experiments);
+      $("last-updated").textContent = "更新于 " + new Date().toLocaleTimeString("zh-CN", { hour12:false });
+    } catch (err) { $("last-updated").textContent = "连接失败: " + err.message; }
+  }
+  function renderOverview(data) {
+    $("ver-badge").textContent = `vrk v${data.version || "0.5"}`;
+    $("host-badge").textContent = `${data.user}@${data.host}:${data.port}`;
+    $("ssh-hint").textContent = data.ssh_hint;
+    $("local-url").textContent = `http://127.0.0.1:${data.port}/`;
+    $("roots-list").innerHTML = data.roots.map((r, i) => `<li><strong>R${i}</strong>: ${esc(r)}</li>`).join("");
+    const ab = $("alerts-bar");
+    if (data.alerts && data.alerts.length) {
+      ab.classList.add("has-alerts");
+      ab.innerHTML = data.alerts.map((a) => `<div class="alert-item ${esc(a.level)}"><span class="alert-tag">${esc(a.level.toUpperCase())}</span><strong class="mono">${esc(a.source)}</strong><span>${esc(a.message)}</span></div>`).join("");
+    } else { ab.classList.remove("has-alerts"); ab.innerHTML = ""; }
+    $("disks-grid").innerHTML = data.disks.map((d) => `<div class="card"><h3><span class="mono">${esc(d.labels.join(", "))}</span><span class="pill ${esc(d.level==='ok'?'running':d.level)}">${esc(d.level)}</span></h3><div class="bar ${esc(d.level)}"><div style="width:${Math.min(100,d.used_pct)}%;"></div></div><div class="stat-row"><span>可用 <strong>${d.free_gb.toFixed(1)} GB</strong></span><span>${d.used_gb.toFixed(1)} / ${d.total_gb.toFixed(1)} GB (${d.used_pct.toFixed(1)}%)</span></div></div>`).join("") || `<div class="card muted">未读取到磁盘信息</div>`;
+    $("gpus-grid").innerHTML = data.gpus.available ? data.gpus.gpus.map((g) => {
+      const cls = g.idle_with_vram ? "warn" : (g.util_pct > 80 ? "ok" : "accent");
+      const badge = g.idle_with_vram ? ` <span class="pill warn">IDLE ${Math.round(g.idle_duration_sec || 0)}s</span>` : (g.idle_pending ? ` <span class="pill info">验证/防抖 ${Math.round(g.idle_duration_sec || 0)}s</span>` : "");
+      const procs = g.processes.map((p) => `${esc(p.name)}(#${p.pid}, ${p.mem_mib ?? "?"}M)`).join(", ") || "空闲";
+      return `<div class="card"><h3><span>GPU ${g.index} · ${esc(g.name)}${badge}</span><span class="mono">${g.temp_c ?? "-"}°C · ${g.power_w != null ? Math.round(g.power_w)+"W" : "-"}</span></h3><div class="stat-row"><span>Util</span><strong>${g.util_pct}%</strong></div><div class="bar ${cls}"><div style="width:${Math.min(100,g.util_pct)}%;"></div></div><div class="stat-row"><span>VRAM</span><strong>${g.mem_used_mib} / ${g.mem_total_mib} MiB (${g.mem_pct}%)</strong></div><div class="bar ${g.mem_pct>92?'warn':'accent'}"><div style="width:${Math.min(100,g.mem_pct)}%;"></div></div><div class="muted mono" style="font-size:11px;margin-top:6px;word-break:break-all;">进程: ${procs}</div></div>`;
+    }).join("") : `<div class="card muted">GPU 不可用: ${esc(data.gpus.error || "")}</div>`;
+    if (!data.tmux.available) $("tmux-list").innerHTML = `<span class="muted">tmux 不可用: ${esc(data.tmux.error || "")}</span>`;
+    else if (!data.tmux.sessions.length) $("tmux-list").innerHTML = `<span class="muted">当前无活跃 tmux 会话</span>`;
+    else {
+      $("tmux-list").innerHTML = data.tmux.sessions.map((s) => `<button class="tmux-chip" data-tmux="${esc(s.name)}"><span class="dot ${s.attached?'':'det'}"></span><span>${esc(s.name)}</span><span class="muted">${s.windows}w</span></button>`).join("");
+      $("tmux-list").querySelectorAll(".tmux-chip").forEach((el) => el.addEventListener("click", () => openTmuxPane(el.dataset.tmux)));
+    }
+    $("exp-count").textContent = `共 ${data.experiments.length} 个（已自动去重队列镜像日志）`;
+    const tbody = $("exp-tbody");
+    if (!data.experiments.length) { tbody.innerHTML = `<tr><td colspan="7" class="empty">未发现实验日志</td></tr>`; return; }
+    tbody.innerHTML = data.experiments.map((e) => {
+      const pct = e.progress_pct != null ? e.progress_pct.toFixed(1)+"%" : "-";
+      const metPairs = Object.entries(e.latest_metrics || {}).slice(0,3).map(([k,v]) => `${esc(k)}=${esc(fmtNum(v))}`).join(" ");
+      return `<tr><td><span class="pill ${esc(e.status)}" title="${esc(e.status_reason||'')}">${esc(e.status)}</span></td><td><div style="font-weight:600;">${esc(e.name)}</div><div class="muted mono" style="font-size:11px;">${esc(e.rel_dir)}</div></td><td style="min-width:150px;"><div class="stat-row"><span>${e.iter!=null?e.iter.toLocaleString():"?"} / ${e.total_iter!=null?e.total_iter.toLocaleString():"?"}</span><strong>${pct}</strong></div><div class="bar ${e.status==='error'?'crit':(e.status==='running'?'ok':'accent')}"><div style="width:${e.progress_pct||0}%;"></div></div></td><td class="mono">${e.iter_time!=null?e.iter_time+"s/it":"-"}<div class="muted" style="font-size:11px;">ETA ${esc(e.eta||"-")}</div></td><td class="mono">${esc(fmtNum(e.lr))}</td><td class="mono" style="font-size:11.5px;max-width:240px;">${metPairs||"-"}</td><td style="white-space:nowrap;"><button class="btn sm" data-tail="${esc(e.id)}" data-name="${esc(e.name)}">日志</button> <button class="btn sm" data-curve="${esc(e.id)}">曲线</button></td></tr>`;
+    }).join("");
+    tbody.querySelectorAll("[data-tail]").forEach((b) => b.addEventListener("click", () => openLogTail(b.dataset.tail, b.dataset.name)));
+    tbody.querySelectorAll("[data-curve]").forEach((b) => b.addEventListener("click", () => { state.selectedRuns.add(b.dataset.curve); switchTab("curves"); renderCurveRunPicker(state.overview.experiments); fetchSelectedMetrics(); }));
+  }
+  async function openTmuxPane(name) {
+    $("tmux-drawer").classList.add("open"); $("tmux-drawer-title").textContent = `tmux: ${name} (attach: tmux attach -t ${name})`; $("tmux-drawer-body").textContent = "读取中...";
+    try { const r = await apiGet(`/api/tmux/${encodeURIComponent(name)}/tail?lines=60`); $("tmux-drawer-body").textContent = r.ok ? r.lines.join("\n") : ("错误: "+r.error); } catch (e) { $("tmux-drawer-body").textContent = "错误: "+e.message; }
+  }
+  async function openLogTail(runId, name) {
+    state.activeLogRunId = runId; $("log-drawer").classList.add("open"); $("log-drawer-title").textContent = `日志尾部: ${name}`; $("log-drawer-body").textContent = "读取中...";
+    try { const r = await apiGet(`/api/runs/${encodeURIComponent(runId)}/tail?lines=100`); const box = $("log-drawer-body"); box.textContent = r.lines.join("\n"); box.scrollTop = box.scrollHeight; } catch (e) { $("log-drawer-body").textContent = "错误: "+e.message; }
+  }
+  $("log-drawer-refresh").addEventListener("click", () => { if (state.activeLogRunId) openLogTail(state.activeLogRunId, $("log-drawer-title").textContent.replace(/^日志尾部:\s*/,"")); });
+
+  // Curves
+  function renderCurveRunPicker(exps) {
+    const list = $("curve-run-list");
+    list.innerHTML = exps.map((e) => `<label class="run-opt"><input type="checkbox" value="${esc(e.id)}" ${state.selectedRuns.has(e.id)?"checked":""}><div><div style="font-weight:600;word-break:break-all;">${esc(e.name)}</div><div class="muted mono" style="font-size:11px;">${esc(e.status)} · ${e.iter!=null?e.iter.toLocaleString():"?"} it</div></div></label>`).join("");
+    list.querySelectorAll("input[type=checkbox]").forEach((cb) => cb.addEventListener("change", () => { cb.checked ? state.selectedRuns.add(cb.value) : state.selectedRuns.delete(cb.value); fetchSelectedMetrics(); }));
+  }
+  async function fetchSelectedMetrics() {
+    const ids = Array.from(state.selectedRuns);
+    await Promise.all(ids.map(async (id) => { try { state.runMetricsCache[id] = await apiGet(`/api/runs/${encodeURIComponent(id)}/metrics?max_points=400`); } catch (_) {} }));
+    const keySet = new Set(); ids.forEach((id) => { const d = state.runMetricsCache[id]; if (d) d.metric_keys.forEach((k) => keySet.add(k)); });
+    const sel = $("curve-metric"), prev = sel.value, keys = Array.from(keySet);
+    sel.innerHTML = keys.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join("");
+    if (prev && keySet.has(prev)) sel.value = prev; else { const pref = keys.find((k) => /loss|l_pix|psnr/i.test(k)); if (pref) sel.value = pref; }
+    renderCurves();
+  }
+  function emaSmooth(vals, a) { if (a<=0) return vals.slice(); let p=null; return vals.map((v) => { if (typeof v!=="number"||!Number.isFinite(v)) return null; p = p===null ? v : a*p+(1-a)*v; return p; }); }
+  function renderCurves() {
+    const svg=$("curve-svg"), legend=$("curve-legend"), metric=$("curve-metric").value, alpha=parseFloat($("curve-smooth").value), logY=$("curve-logy").checked;
+    $("curve-smooth-val").textContent = alpha.toFixed(2);
+    const nameMap={}; (state.overview?.experiments||[]).forEach((e)=>{ nameMap[e.id]=e.name; });
+    const traces=[]; Array.from(state.selectedRuns).forEach((id,i)=>{
+      const d=state.runMetricsCache[id]; if (!d||!metric) return;
+      let xs=[], ys=[];
+      if (d.series && d.series[metric]) { xs=d.steps; ys=emaSmooth(d.series[metric], alpha); }
+      else if (d.val_series && d.val_series[metric]) { xs=d.val_series[metric].map((p)=>p.iter); ys=d.val_series[metric].map((p)=>typeof p.value==="number"?p.value:null); }
+      const pts=[]; for (let j=0;j<xs.length;j++){ const y=ys[j]; if (typeof y!=="number"||!Number.isFinite(y)||(logY&&y<=0)) continue; pts.push({x:xs[j],y:logY?Math.log10(y):y,raw:y}); }
+      if (pts.length) traces.push({id,name:nameMap[id]||id,color:COLORS[i%COLORS.length],pts});
+    });
+    const W=900, H=380, pad={l:64,r:22,t:20,b:40};
+    if (!traces.length) { svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="var(--muted)" font-size="14">请选择包含该指标的实验</text>`; legend.innerHTML=""; state.chartData=null; return; }
+    let xMin=Infinity,xMax=-Infinity,yMin=Infinity,yMax=-Infinity;
+    traces.forEach((t)=>t.pts.forEach((p)=>{ if(p.x<xMin)xMin=p.x; if(p.x>xMax)xMax=p.x; if(p.y<yMin)yMin=p.y; if(p.y>yMax)yMax=p.y; }));
+    if (xMin===xMax) { xMin-=1; xMax+=1; }
+    if (yMin===yMax) { const d=Math.abs(yMin)*0.1||1; yMin-=d; yMax+=d; } else { const m=(yMax-yMin)*0.06; yMin-=m; yMax+=m; }
+    const sx=(x)=>pad.l+((x-xMin)/(xMax-xMin))*(W-pad.l-pad.r), sy=(y)=>pad.t+(1-(y-yMin)/(yMax-yMin))*(H-pad.t-pad.b);
+    let grid="";
+    for (let k=0;k<=4;k++){ const yv=yMin+(k/4)*(yMax-yMin), py=sy(yv); grid+=`<line x1="${pad.l}" y1="${py}" x2="${W-pad.r}" y2="${py}" stroke="var(--border)" stroke-dasharray="3,3"/><text x="${pad.l-8}" y="${py+4}" text-anchor="end" fill="var(--muted)" font-size="11" font-family="var(--mono)">${esc(fmtNum(logY?Math.pow(10,yv):yv))}</text>`; }
+    for (let k=0;k<=5;k++){ const xv=xMin+(k/5)*(xMax-xMin), px=sx(xv); grid+=`<line x1="${px}" y1="${pad.t}" x2="${px}" y2="${H-pad.b}" stroke="var(--border)" stroke-dasharray="3,3"/><text x="${px}" y="${H-pad.b+18}" text-anchor="middle" fill="var(--muted)" font-size="11" font-family="var(--mono)">${Math.round(xv).toLocaleString()}</text>`; }
+    const paths=traces.map((t)=>`<path d="${t.pts.map((p,idx)=>`${idx===0?'M':'L'}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' ')}" fill="none" stroke="${t.color}" stroke-width="2" stroke-linejoin="round"/>`).join("");
+    svg.innerHTML = grid + paths + `<line id="svg-cross" x1="0" y1="${pad.t}" x2="0" y2="${H-pad.b}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2,2" visibility="hidden"/>`;
+    legend.innerHTML = traces.map((t)=>`<span class="legend-item"><span class="swatch" style="background:${t.color};"></span><span class="mono">${esc(t.name)}</span></span>`).join("");
+    state.chartData = { traces, xMin, xMax, W, H, pad };
+  }
+  $("curve-svg").addEventListener("mousemove", (ev) => {
+    const cd=state.chartData, tip=$("chart-tooltip"); if (!cd) return;
+    const rect=ev.currentTarget.getBoundingClientRect(), mx=((ev.clientX-rect.left)/rect.width)*cd.W;
+    if (mx<cd.pad.l||mx>cd.W-cd.pad.r) { tip.style.display="none"; return; }
+    const xVal=cd.xMin+((mx-cd.pad.l)/(cd.W-cd.pad.l-cd.pad.r))*(cd.xMax-cd.xMin);
+    const cl=$("svg-cross"); if(cl){ cl.setAttribute("x1",mx); cl.setAttribute("x2",mx); cl.setAttribute("visibility","visible"); }
+    tip.innerHTML = `<div style="font-weight:700;margin-bottom:2px;">iter ≈ ${Math.round(xVal).toLocaleString()}</div>` + cd.traces.map((t)=>{ let best=t.pts[0]; for(const p of t.pts) if(Math.abs(p.x-xVal)<Math.abs(best.x-xVal)) best=p; return `<div style="color:${t.color};">${esc(t.name)}: ${esc(fmtNum(best.raw))}</div>`; }).join("");
+    tip.style.display="block"; tip.style.left=Math.min(rect.width-220,Math.max(8,ev.clientX-rect.left+12))+"px"; tip.style.top=Math.max(8,ev.clientY-rect.top-10)+"px";
+  });
+  $("curve-svg").addEventListener("mouseleave", () => { $("chart-tooltip").style.display="none"; const cl=$("svg-cross"); if(cl) cl.setAttribute("visibility","hidden"); });
+  $("curve-metric").addEventListener("change", renderCurves); $("curve-smooth").addEventListener("input", renderCurves); $("curve-logy").addEventListener("change", renderCurves);
+  $("btn-curve-reload").addEventListener("click", fetchSelectedMetrics);
+  $("btn-clear-runs").addEventListener("click", () => { state.selectedRuns.clear(); if(state.overview) renderCurveRunPicker(state.overview.experiments); renderCurves(); });
+
+  // HTML Hub
+  async function loadHtmlFiles(force) { try { const r = await apiGet(`/api/html_files?refresh=${force?1:0}`); state.htmlItems = r.items || []; renderHtmlTable(); } catch (e) { $("html-tbody").innerHTML = `<tr><td colspan="5" class="empty">加载失败: ${esc(e.message)}</td></tr>`; } }
+  function renderHtmlTable() {
+    const q=$("html-search").value.trim().toLowerCase(), list=state.htmlItems.filter((it)=>!q||it.title.toLowerCase().includes(q)||it.rel_path.toLowerCase().includes(q));
+    $("html-count").textContent = `${list.length} / ${state.htmlItems.length} 个 HTML`;
+    $("html-tbody").innerHTML = list.length ? list.map((it)=>`<tr><td style="font-weight:600;">${esc(it.title)}</td><td class="mono muted" style="font-size:11.5px;">${esc(it.rel_path)}</td><td class="mono">${it.size_kb>=1024?(it.size_kb/1024).toFixed(2)+" MB":it.size_kb.toFixed(1)+" KB"}</td><td class="mono">${esc(fmtTime(it.mtime))}</td><td><a class="btn primary sm" href="${esc(it.url)}" target="_blank" rel="noopener">打开</a></td></tr>`).join("") : `<tr><td colspan="5" class="empty">未找到 HTML 可视化网页</td></tr>`;
+  }
+  $("html-search").addEventListener("input", renderHtmlTable); $("btn-html-refresh").addEventListener("click", () => loadHtmlFiles(true));
+
+  // A/B Quick Viewer
+  async function loadVisDirs(force) { try { const r = await apiGet(`/api/vis_dirs?refresh=${force?1:0}`); state.visDirs = r.items || []; renderVisDirOptions(); } catch (e) { $("ab-stats").textContent = "加载失败: "+e.message; } }
+  function renderVisDirOptions() {
+    const q=$("ab-filter").value.trim().toLowerCase(), f=state.visDirs.filter((d)=>!q||d.rel_dir.toLowerCase().includes(q));
+    const opts=f.map((d)=>`<option value="${d.root_idx}::${esc(d.rel_dir)}">[${d.image_count}${d.has_modal_files?" · RAW/EVT":""}] ${esc(d.rel_dir)}</option>`).join("");
+    const pa=$("ab-dir-a").value, pb=$("ab-dir-b").value; $("ab-dir-a").innerHTML=opts; $("ab-dir-b").innerHTML=opts;
+    if (pa && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pa)) $("ab-dir-a").value=pa;
+    if (pb && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pb)) $("ab-dir-b").value=pb; else if (f.length>1) $("ab-dir-b").selectedIndex=1;
+  }
+  $("ab-filter").addEventListener("input", renderVisDirOptions); $("btn-vis-refresh").addEventListener("click", () => loadVisDirs(true));
+  $("btn-ab-to-qc").addEventListener("click", () => {
+    const va = $("ab-dir-a").value, vb = $("ab-dir-b").value;
+    if (va) { const [ra, da] = va.split("::"); $("qc-pred-root").value = ra; $("qc-pred-dir").value = da; }
+    if (vb) { const [rb, db] = vb.split("::"); $("qc-base-root").value = rb; $("qc-base-dir").value = db; }
+    switchTab("qc"); toast("已带入 A/B 目录到动态质检");
+  });
+  function withEv(url) {
+    if (!url || !url.startsWith("/api/preview")) return url;
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}ev=${encodeURIComponent(state.abEv.toFixed(1))}`;
+  }
+  async function loadAbPairs() {
+    const va=$("ab-dir-a").value, vb=$("ab-dir-b").value; if (!va||!vb) return;
+    const [ra,da]=va.split("::"), [rb,db]=vb.split("::");
+    const res = await apiGet(`/api/compare_dirs?root_a=${ra}&dir_a=${encodeURIComponent(da)}&root_b=${rb}&dir_b=${encodeURIComponent(db)}`);
+    state.abPairs=res.pairs||[]; state.abIndex=0;
+    $("ab-stats").textContent = `匹配 ${res.count} 张 (A独有 ${res.unmatched_a} / B独有 ${res.unmatched_b})`;
+    $("ab-scene").innerHTML = state.abPairs.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join("");
+    $("ab-tag-a").textContent="A: "+da.split("/").slice(-2).join("/"); $("ab-tag-b").textContent="B: "+db.split("/").slice(-2).join("/");
+    renderAbScene();
+  }
+  function renderAbScene() {
+    if (!state.abPairs.length) { $("ab-empty").style.display="block"; $("ab-empty").textContent="两个目录下未匹配到同名文件。"; $("ab-viewport").style.display="none"; return; }
+    const p=state.abPairs[state.abIndex]; $("ab-scene").value=String(state.abIndex);
+    $("ab-empty").style.display="none"; $("ab-viewport").style.display="inline-block";
+    $("ab-img-a").src = withEv(p.url_a); $("ab-img-b").src = withEv(p.url_b); applyAbView();
+  }
+  function applyAbView() {
+    const zoom=state.abZooms[state.abZoomIdx]; $("ab-viewport").style.transform=`scale(${zoom})`; $("ab-zoom-btn").textContent=`${zoom}×`;
+    if (state.abMode==="slider") {
+      $("ab-layer-a").style.clipPath=`inset(0 ${100-state.abSplit}% 0 0)`; $("ab-divider").style.display="block"; $("ab-divider").style.left=`${state.abSplit}%`;
+      $("ab-slider").value=String(state.abSplit); $("ab-mode-btn").textContent="模式: 拉杆"; $("ab-tag-a").style.opacity="1"; $("ab-tag-b").style.opacity="1";
+    } else {
+      $("ab-layer-a").style.clipPath=state.abShowA?"inset(0 0 0 0)":"inset(0 100% 0 0)"; $("ab-divider").style.display="none";
+      $("ab-mode-btn").textContent=state.abShowA?"模式: 闪切 (A)":"模式: 闪切 (B)"; $("ab-tag-a").style.opacity=state.abShowA?"1":"0.2"; $("ab-tag-b").style.opacity=state.abShowA?"0.2":"1";
+    }
+  }
+  $("btn-ab-load").addEventListener("click", loadAbPairs);
+  $("ab-scene").addEventListener("change", () => { state.abIndex=parseInt($("ab-scene").value,10)||0; renderAbScene(); });
+  $("ab-prev").addEventListener("click", () => { if(!state.abPairs.length) return; state.abIndex=(state.abIndex-1+state.abPairs.length)%state.abPairs.length; renderAbScene(); });
+  $("ab-next").addEventListener("click", () => { if(!state.abPairs.length) return; state.abIndex=(state.abIndex+1)%state.abPairs.length; renderAbScene(); });
+  $("ab-ev").addEventListener("input", () => { state.abEv=parseFloat($("ab-ev").value); $("ab-ev-val").textContent=state.abEv.toFixed(1); });
+  $("ab-ev").addEventListener("change", renderAbScene);
+  $("ab-slider").addEventListener("input", () => { state.abMode="slider"; state.abSplit=parseFloat($("ab-slider").value); applyAbView(); });
+  $("ab-mode-btn").addEventListener("click", () => { state.abMode=state.abMode==="slider"?"blink":"slider"; applyAbView(); });
+  $("ab-blink-btn").addEventListener("click", () => { state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); });
+  $("ab-zoom-btn").addEventListener("click", () => { state.abZoomIdx=(state.abZoomIdx+1)%state.abZooms.length; applyAbView(); });
+  $("ab-pixel").addEventListener("change", () => $("ab-viewport").classList.toggle("pixelated", $("ab-pixel").checked));
+  $("ab-viewport").addEventListener("pointermove", (ev) => { if(state.abMode!=="slider"||ev.buttons!==1) return; const r=ev.currentTarget.getBoundingClientRect(); state.abSplit=Math.max(0,Math.min(100,((ev.clientX-r.left)/r.width)*100)); applyAbView(); });
+  $("ab-viewport").addEventListener("pointerdown", (ev) => { if(state.abMode==="blink"){ state.abShowA=!state.abShowA; applyAbView(); return; } const r=ev.currentTarget.getBoundingClientRect(); state.abSplit=Math.max(0,Math.min(100,((ev.clientX-r.left)/r.width)*100)); applyAbView(); });
+  document.addEventListener("keydown", (ev) => { if(state.activeTab!=="ab"||["INPUT","SELECT","TEXTAREA"].includes(ev.target.tagName)) return; if(ev.code==="Space"){ ev.preventDefault(); state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); } if(ev.code==="ArrowLeft") $("ab-prev").click(); if(ev.code==="ArrowRight") $("ab-next").click(); });
+
+  // Shared Directory / File Picker Modal
+  async function loadPickerDir() {
+    const p = state.picker;
+    $("bm-cur").textContent = `R${p.rootIdx}: /${p.relPath}`;
+    $("bm-list").innerHTML = `<div class="empty"><span class="spinner"></span> 读取目录中...</div>`;
+    try {
+      const url = `/api/browse?root=${p.rootIdx}&path=${encodeURIComponent(p.relPath)}&kind=${encodeURIComponent(p.kind)}&exts=${encodeURIComponent(p.exts)}`;
+      const res = await apiGet(url);
+      p.parentPath = res.parent_path || "";
+      p.entries = res.entries || [];
+      $("bm-info").textContent = res.truncated ? `显示前 ${p.entries.length} / ${res.count} 项` : `共 ${res.count} 项`;
+      renderPickerEntries();
+    } catch (e) {
+      $("bm-list").innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    }
+  }
+  function renderPickerEntries() {
+    const q = $("bm-filter").value.trim().toLowerCase();
+    const list = state.picker.entries.filter((e) => !q || e.name.toLowerCase().includes(q));
+    if (!list.length) { $("bm-list").innerHTML = `<div class="empty">目录为空或无匹配项</div>`; return; }
+    $("bm-list").innerHTML = list.map((e, i) => `<div class="picker-item ${e.is_dir?"dir":""}" data-pidx="${i}"><span>${e.is_dir?"📁 ":"📄 "}${esc(e.name)}</span><span class="muted">${e.is_dir?"进入":(e.size_kb+" KB")}</span></div>`).join("");
+    $("bm-list").querySelectorAll(".picker-item").forEach((el) => el.addEventListener("click", () => {
+      const entry = list[Number(el.dataset.pidx)];
+      if (entry.is_dir) { state.picker.relPath = entry.rel_path; $("bm-filter").value = ""; loadPickerDir(); }
+      else { applyPickerSelection(entry.rel_path); }
+    }));
+  }
+  function applyPickerSelection(relPath) {
+    const p = state.picker;
+    if (p.rootInputId && $(p.rootInputId)) $(p.rootInputId).value = String(p.rootIdx);
+    if (p.targetInputId && $(p.targetInputId)) $(p.targetInputId).value = relPath;
+    $("browse-modal").classList.remove("open");
+  }
+  document.querySelectorAll("[data-pick-input]").forEach((btn) => btn.addEventListener("click", () => {
+    const rootInputId = btn.dataset.pickRoot;
+    const targetInputId = btn.dataset.pickInput;
+    const rIdx = rootInputId && $(rootInputId) ? Number($(rootInputId).value || 0) : 0;
+    state.picker = {
+      rootInputId, targetInputId, kind: btn.dataset.pickKind || "all", exts: btn.dataset.pickExts || "",
+      rootIdx: rIdx, relPath: "", parentPath: "", entries: [],
+    };
+    $("bm-root").value = String(rIdx);
+    $("bm-title").textContent = state.picker.kind === "dir" ? "选择目录" : (state.picker.kind === "file" ? "选择文件" : "选择目录或文件");
+    $("bm-select-dir").style.display = state.picker.kind === "file" ? "none" : "inline-flex";
+    $("bm-filter").value = "";
+    $("browse-modal").classList.add("open");
+    loadPickerDir();
+  }));
+  $("bm-root").addEventListener("change", () => { state.picker.rootIdx = Number($("bm-root").value); state.picker.relPath = ""; loadPickerDir(); });
+  $("bm-up").addEventListener("click", () => { state.picker.relPath = state.picker.parentPath || ""; loadPickerDir(); });
+  $("bm-filter").addEventListener("input", renderPickerEntries);
+  $("bm-select-dir").addEventListener("click", () => applyPickerSelection(state.picker.relPath));
+  $("bm-close").addEventListener("click", () => $("browse-modal").classList.remove("open"));
+  $("bm-cancel").addEventListener("click", () => $("browse-modal").classList.remove("open"));
+
+  // Dynamic QC
+  $("btn-qc-run").addEventListener("click", async () => {
+    const btn = $("btn-qc-run"); btn.disabled = true;
+    $("qc-result").style.display = "none";
+    $("qc-status").innerHTML = `<div class="status-banner"><span class="spinner"></span> 正在提交质检任务...</div>`;
+    try {
+      const res = await apiPost("/api/actions/qc", {
+        pred_root_idx: $("qc-pred-root").value, pred_dir: $("qc-pred-dir").value.trim(),
+        baseline_root_idx: $("qc-base-root").value, baseline_dir: $("qc-base-dir").value.trim(),
+        gt_root_idx: $("qc-gt-root").value, gt_dir: $("qc-gt-dir").value.trim(),
+        task: $("qc-task").value, modality: $("qc-modality").value,
+        top_k: Number($("qc-topk").value || 8), ev: Number($("qc-ev").value || 0),
+        label_pred: $("qc-label-pred").value, label_baseline: $("qc-label-base").value, build_html: true,
+      });
+      renderCli("qc-cli", res.cli_cmd);
+      pollQcJob(res.job.id);
+    } catch (e) {
+      $("qc-status").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`;
+      btn.disabled = false;
+    }
+  });
+  function pollQcJob(jobId) {
+    clearTimeout(state.qcPollTimer);
+    const tick = async () => {
+      try {
+        const job = await apiGet(`/api/jobs/${encodeURIComponent(jobId)}`);
+        if (job.status === "running") {
+          $("qc-status").innerHTML = `<div class="status-banner"><span class="spinner"></span> 任务 <code>${esc(job.id)}</code> 运行中：${esc(job.label)}</div>`;
+          state.qcPollTimer = setTimeout(tick, 1200);
+          return;
+        }
+        $("btn-qc-run").disabled = false;
+        if (job.status === "error") {
+          $("qc-status").innerHTML = `<div class="status-banner error">失败: ${esc(job.error)}</div>`;
+          return;
+        }
+        $("qc-status").innerHTML = `<div class="status-banner ok">已完成 (${job.duration_sec}s) · 共评估 ${job.result.num_samples} 样本</div>`;
+        renderQcResult(job.result);
+      } catch (e) {
+        $("btn-qc-run").disabled = false;
+        $("qc-status").innerHTML = `<div class="status-banner error">轮询失败: ${esc(e.message)}</div>`;
+      }
+    };
+    tick();
+  }
+  function renderQcResult(rep) {
+    const box = $("qc-result"); box.style.display = "block";
+    const metrics = Object.entries(rep.aggregate_metrics || {}).map(([k, st]) => `<div class="metric-chip"><span class="muted">${esc(k)}</span><strong>${Number(st.mean).toFixed(4)}</strong><span class="muted">p10 ${Number(st.p10).toFixed(3)}</span></div>`).join("");
+    const list = rep.baseline_dir ? (rep.worst_regressions || []) : (rep.worst_samples || []);
+    const rows = list.map((r) => `<tr><td class="mono">${esc(r.sample_id)}</td><td class="mono">${Number(r.anomaly_score).toFixed(2)}</td><td class="mono">${Number(r.regression_score) >= 0 ? "+" : ""}${Number(r.regression_score).toFixed(3)}</td><td>${(r.diagnostics||[]).map((d)=>`<span class="pill warn">${esc(d.code)}</span>`).join(" ")||"-"}</td></tr>`).join("");
+    const btns = [
+      rep.inspector_url ? `<a class="btn primary" href="${esc(rep.inspector_url)}" target="_blank" rel="noopener">打开交互式检视网页</a>` : "",
+      rep.summary_url ? `<a class="btn" href="${esc(rep.summary_url)}" target="_blank" rel="noopener">查看 qc_summary.md</a>` : "",
+      rep.report_url ? `<a class="btn" href="${esc(rep.report_url)}" target="_blank" rel="noopener">查看 qc_report.json</a>` : "",
+    ].join(" ");
+    box.innerHTML = `<h3><span>质检结果 (${esc(rep.task)})</span><span>${btns}</span></h3><div class="metric-chips">${metrics || '<span class="muted">无聚合指标</span>'}</div><div class="table-wrap"><table><thead><tr><th>样本</th><th>异常分</th><th>回归分</th><th>诊断标签</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="empty">无记录</td></tr>'}</tbody></table></div>`;
+  }
+
+  // Passport
+  $("btn-pp-create").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/actions/passport/create", {
+        root_idx: $("pp-root").value, dataset_dir: $("pp-dir").value.trim(),
+        modality: $("pp-modality").value, bayer: $("pp-bayer").value.trim(), lsc: $("pp-lsc").value,
+        black_level: $("pp-blc").value, white_level: $("pp-wl").value,
+      });
+      renderCli("pp-cli", res.cli_cmd);
+      const pp = res.passport;
+      $("pp-result").innerHTML = `<div class="status-banner ok">已写入 <code>passport.json</code> · ${esc(pp.dataset_name)} · SHA <code>${esc((pp.manifest_sha256||"").slice(0,12))}</code> ${res.passport_url?`<a class="btn sm" href="${esc(res.passport_url)}" target="_blank">查看 JSON</a>`:""}</div><pre class="log-box">${esc(JSON.stringify(pp, null, 2))}</pre>`;
+    } catch (e) { $("pp-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+  $("btn-pp-verify").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/actions/passport/verify", {
+        root_idx: $("pp-root").value, dataset_dir: $("pp-dir").value.trim(),
+        ref_root_idx: $("pp-ref-root").value, ref_passport: $("pp-ref").value.trim(),
+        exposure_drift: Number($("pp-drift").value || 1.8),
+      });
+      renderCli("pp-cli", res.cli_cmd);
+      const r = res.result;
+      const errs = (r.errors||[]).map((x)=>`<div><span class="pill crit">ERROR</span> ${esc(x)}</div>`).join("");
+      const warns = (r.warnings||[]).map((x)=>`<div><span class="pill warn">WARN</span> ${esc(x)}</div>`).join("");
+      $("pp-result").innerHTML = `<div class="status-banner ${r.ok?"ok":"error"}"><strong>${r.ok?"PASS 口径一致":"FAIL 口径冲突"}</strong> · ${esc(r.dataset_name)} · SHA <code>${esc((r.manifest_sha256||"").slice(0,12))}</code>${errs}${warns}</div>`;
+    } catch (e) { $("pp-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+
+  // Ledger
+  function renderLedger(data) {
+    state.lastLedgerMd = data.markdown || "";
+    const recs = data.records || [];
+    if (!recs.length) { $("ld-result").innerHTML = `<div class="empty">${esc(data.exists===false?"账本尚不存在，新增首条记录即可自动创建":"暂无匹配记录")}</div>`; return; }
+    const rows = recs.map((r) => {
+      const m = Object.entries(r.metrics||{}).map(([k,v])=>`${esc(k)}=${esc(v)}`).join(", ");
+      return `<tr><td style="font-weight:600;">${esc(r.name)}</td><td class="mono">${esc(r.task||"-")}</td><td>${esc(r.paper_ref||"-")}</td><td class="mono" style="font-size:11.5px;">${m||"-"}</td><td class="muted">${esc(r.notes||"")}</td></tr>`;
+    }).join("");
+    $("ld-result").innerHTML = `<div class="table-wrap"><table><thead><tr><th>实验</th><th>任务</th><th>Paper Ref</th><th>指标</th><th>备注</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  $("btn-ld-load").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/actions/ledger/load", {
+        root_idx: $("ld-root").value, ledger_path: $("ld-path").value.trim(),
+        task: $("ld-filter-task").value.trim(), paper_ref: $("ld-filter-ref").value.trim(),
+      });
+      renderCli("ld-cli", res.cli_cmd); renderLedger(res);
+    } catch (e) { $("ld-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+  $("btn-ld-add").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/actions/ledger/add", {
+        root_idx: $("ld-root").value, ledger_path: $("ld-path").value.trim(),
+        name: $("ld-add-name").value.trim(), task: $("ld-add-task").value.trim(),
+        paper_ref: $("ld-add-ref").value.trim(), metrics: $("ld-add-metrics").value.trim(),
+        notes: $("ld-add-notes").value.trim(),
+      });
+      renderCli("ld-cli", res.cli_cmd); renderLedger(res); toast("已写入账本记录");
+    } catch (e) { $("ld-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+  $("btn-ld-copy-md").addEventListener("click", () => state.lastLedgerMd ? copyText(state.lastLedgerMd) : toast("请先加载账本"));
+
+  // Paper: TeX Lint
+  function renderTexlint() {
+    const rep = state.lastTexlintReport; if (!rep) return;
+    const f = state.lastTexlintFilter;
+    const items = (rep.findings || []).filter((x) => f === "all" || x.severity === f);
+    const pills = ["all","error","warn","info"].map((k) => `<button class="filter-pill ${f===k?"active":""}" data-tlf="${k}">${k.toUpperCase()} (${k==="all"?rep.findings.length:(rep.findings||[]).filter((x)=>x.severity===k).length})</button>`).join("");
+    const rows = items.map((x) => `<tr><td><span class="pill ${esc(x.severity)}">${esc(x.severity)}</span></td><td class="mono">${esc(x.code)}</td><td class="mono">${esc(x.file)}${x.line?":"+x.line:""}</td><td>${esc(x.message)}</td></tr>`).join("");
+    $("tl-result").innerHTML = `<div class="status-banner ${rep.ok?"ok":"error"}"><strong>${rep.ok?"PASS":"FAIL"}</strong> · errors=${rep.errors} warnings=${rep.warnings} infos=${rep.infos}</div><div class="filter-pills">${pills}</div><div class="table-wrap"><table><thead><tr><th>级别</th><th>规则</th><th>位置</th><th>说明</th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="empty">无匹配问题</td></tr>'}</tbody></table></div>`;
+    $("tl-result").querySelectorAll("[data-tlf]").forEach((b) => b.addEventListener("click", () => { state.lastTexlintFilter = b.dataset.tlf; renderTexlint(); }));
+  }
+  $("btn-tl-run").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/actions/paper/texlint", {
+        root_idx: $("tl-root").value, target: $("tl-target").value.trim(),
+        max_pages: $("tl-max-pages").value,
+      });
+      state.lastTexlintReport = res.report; state.lastTexlintMd = res.markdown || ""; state.lastTexlintFilter = "all";
+      renderCli("tl-cli", res.cli_cmd); renderTexlint();
+    } catch (e) { $("tl-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+  $("btn-tl-copy-md").addEventListener("click", () => state.lastTexlintMd ? copyText(state.lastTexlintMd) : toast("请先运行机审"));
+
+  // Paper: Fig Lint
+  $("btn-fl-run").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/actions/paper/figlint", {
+        root_idx: $("fl-root").value, target: $("fl-target").value.trim(),
+        tex_root_idx: $("fl-tex-root").value, tex_dir: $("fl-tex-dir").value.trim(),
+        min_font_pt: Number($("fl-min-font").value || 7), max_whitespace: Number($("fl-max-ws").value || 0.48),
+      });
+      renderCli("fl-cli", res.cli_cmd);
+      const r = res.report;
+      const rows = (r.findings||[]).map((f)=>`<tr><td><span class="pill ${esc(f.severity)}">${esc(f.severity)}</span></td><td class="mono">${esc(f.code)}</td><td>${esc(f.message)}</td></tr>`).join("");
+      const prev = res.preview_url ? `<div class="fig-preview"><img src="${esc(res.preview_url)}" alt="preview"></div>` : `<div class="empty">无预览</div>`;
+      $("fl-result").innerHTML = `<div class="status-banner ${r.ok?"ok":"error"}"><strong>${r.ok?"PASS":"FAIL"}</strong> · ${esc(r.kind)} ${r.width}×${r.height} · 留白比例 ${(r.whitespace_ratio*100).toFixed(1)}% · errors=${r.errors} warnings=${r.warnings}</div><div class="grid-2">${prev}<div class="table-wrap"><table><thead><tr><th>级别</th><th>规则</th><th>说明</th></tr></thead><tbody>${rows||'<tr><td colspan="3" class="empty">未发现问题</td></tr>'}</tbody></table></div></div>`;
+    } catch (e) { $("fl-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+
+  // Paper: Slides
+  $("btn-sl-sample").addEventListener("click", () => {
+    $("sl-md").value = `# Lab532 周报示例\n- **本周进展**：完成 v0.5 可视化工作台\n- 零外网 CDN · 单端口复用 · 支持打印转 PDF\n---\n# 定量对比\n| 方法 | PSNR | SSIM |\n| --- | --- | --- |\n| Baseline | 30.8 | 0.912 |\n| **Ours** | **32.4** | **0.948** |\n> 演讲备注：重点说明 RAW 线性域对齐带来的增益。`;
+  });
+  $("btn-sl-build").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/actions/paper/slides", {
+        root_idx: $("sl-root").value, title: $("sl-title").value.trim(),
+        out_path: $("sl-out").value.trim(), markdown_text: $("sl-md").value,
+        embed_images: $("sl-embed").checked,
+      });
+      renderCli("sl-cli", res.cli_cmd);
+      $("sl-result").innerHTML = `<div class="status-banner ok">已生成 ${res.slide_count} 页幻灯片：<code>${esc(res.out_rel_path)}</code> ${res.preview_url?`<a class="btn primary sm" href="${esc(res.preview_url)}" target="_blank" rel="noopener">新标签打开预览</a>`:""}</div>`;
+    } catch (e) { $("sl-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+
+  // Paper: BenchCard
+  $("btn-bn-run").addEventListener("click", async () => {
+    const rawPaths = $("bn-path").value.split(",").map((s)=>s.trim()).filter(Boolean);
+    const items = rawPaths.map((p) => ({ root_idx: Number($("bn-root").value || 0), path: p }));
+    try {
+      const res = await apiPost("/api/actions/paper/bench_compare", { items });
+      state.lastBenchMd = res.markdown || ""; renderCli("bn-cli", res.cli_cmd);
+      const cards = res.cards || [];
+      const mkeys = Array.from(new Set(cards.flatMap((c) => Object.keys(c.metrics||{})))).sort();
+      const ths = ["Model","Task","Params(M)","MACs(G)","Latency(ms)","FPS","VRAM(MB)",...mkeys].map((h)=>`<th>${esc(h)}</th>`).join("");
+      const trs = cards.map((c) => `<tr><td style="font-weight:600;">${esc(c.name)}</td><td>${esc(c.task||"-")}</td><td class="mono">${c.params_m??"-"}</td><td class="mono">${c.macs_g??"-"}</td><td class="mono">${c.latency_ms??"-"}</td><td class="mono">${c.fps??"-"}</td><td class="mono">${c.peak_vram_mb??"-"}</td>${mkeys.map((k)=>`<td class="mono">${c.metrics?.[k]??"-"}</td>`).join("")}</tr>`).join("");
+      $("bn-result").innerHTML = `<div class="table-wrap"><table><thead><tr>${ths}</tr></thead><tbody>${trs||'<tr><td colspan="7" class="empty">无 BenchCard</td></tr>'}</tbody></table></div>`;
+    } catch (e) { $("bn-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+  $("btn-bn-copy-md").addEventListener("click", () => state.lastBenchMd ? copyText(state.lastBenchMd) : toast("请先生成对比表"));
+
+  // HW Audit
+  $("btn-hw-sample").addEventListener("click", () => {
+    $("hw-input").value = `MyNet(\n  (stem): Conv2d(3, 64, kernel_size=(3, 3), padding=(1, 1))\n  (norm): LayerNorm((64,), eps=1e-05)\n  (act): ReLU()\n  (spec): FFT()\n  (up): PixelShuffle(upscale_factor=2)\n  (head): Conv2d(16, 3, kernel_size=(1, 1))\n)`;
+  });
+  $("btn-hw-audit").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/actions/hw/audit_ops", { text: $("hw-input").value });
+      renderCli("hw-cli", res.cli_cmd);
+      const r = res.report, box = $("hw-result"); box.style.display = "block";
+      const all = [...(r.risk||[]), ...(r.warn||[]), ...(r.ok||[]), ...(r.unknown||[])];
+      const rows = all.map((x) => `<tr><td><span class="pill ${esc(x.level)}">${esc(x.level)}</span></td><td class="mono">${esc(x.op)}</td><td class="mono">${x.count}</td><td>${esc(x.category)}</td><td>${esc(x.note)}${x.replacement?` <span class="muted">建议: ${esc(x.replacement)}</span>`:""}</td></tr>`).join("");
+      const cls = r.verdict === "friendly" ? "ok" : (r.verdict === "moderate" ? "warn" : "risk");
+      box.innerHTML = `<h3><span>算子体检结果：${esc(r.verdict.toUpperCase())}</span><span class="mono">评分 ${r.score}/100 · 解析 ${res.ops_parsed.length} 个算子</span></h3><div class="bar ${cls}"><div style="width:${r.score}%;"></div></div><div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>级别</th><th>算子</th><th>次数</th><th>类别</th><th>FPGA / 边缘端建议</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    } catch (e) {
+      const box = $("hw-result"); box.style.display = "block";
+      box.innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`;
+    }
+  });
+
+  // Debate
+  function renderDebate(data) {
+    state.lastDebateBrief = data.brief_md || "";
+    if (!data.exists && !data.session) { $("db-result").innerHTML = `<div class="empty">会话不存在，请在左侧初始化。</div>`; return; }
+    const s = data.session;
+    const banner = s.circuit_breaker_tripped
+      ? `<div class="status-banner warn"><strong>⛔ 熔断已触发（${s.rounds.length}/${s.max_rounds} 轮）</strong>：${esc(s.breaker_reason || "")} — 请由人类研究者结合下方破局透镜做决策。</div>`
+      : `<div class="status-banner ok">会话进行中：${esc(s.topic)}（${s.rounds.length}/${s.max_rounds} 轮）</div>`;
+    const assump = (s.assumptions||[]).map((a)=>`<li><code class="mono">${esc(a.id)}</code> ${esc(a.statement)}</li>`).join("") || "<li class='muted'>无</li>";
+    const rnds = (s.rounds||[]).map((r)=>`<div class="card" style="background:var(--panel-2);margin-bottom:8px;"><strong>Round ${r.round_num} · ${esc(r.role)}</strong><div>${esc(r.position)}</div>${r.new_hypotheses?.length?`<div class="muted" style="font-size:12px;">新假设: ${r.new_hypotheses.map(esc).join("；")}</div>`:""}${r.suggested_experiment?`<div class="muted" style="font-size:12px;">判别实验: ${esc(r.suggested_experiment)}</div>`:""}</div>`).join("");
+    const lenses = (data.paradigm_breaks||[]).map((l)=>`<div class="lens-card"><strong>${esc(l.title)}</strong><div>${esc(l.question)}</div></div>`).join("");
+    $("db-result").innerHTML = `${banner}<div style="margin-bottom:10px;"><strong>假设账本</strong><ul style="margin:6px 0 0;padding-left:20px;">${assump}</ul></div>${rnds}<h4 style="margin:12px 0 8px;">5 个跨领域破局透镜</h4><div class="grid-lenses">${lenses}</div>`;
+  }
+  $("btn-db-load").addEventListener("click", async () => {
+    try { const res = await apiPost("/api/actions/debate/load", { root_idx: $("db-root").value, session_path: $("db-path").value.trim() }); renderCli("db-cli", res.cli_cmd); renderDebate(res); }
+    catch (e) { $("db-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+  $("btn-db-init").addEventListener("click", async () => {
+    try { const res = await apiPost("/api/actions/debate/init", { root_idx: $("db-root").value, session_path: $("db-path").value.trim(), topic: $("db-topic").value.trim(), assumptions: $("db-assumptions").value }); renderCli("db-cli", res.cli_cmd); renderDebate(res); toast("已初始化辩论会话"); }
+    catch (e) { $("db-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+  $("btn-db-add").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/actions/debate/add_round", {
+        root_idx: $("db-root").value, session_path: $("db-path").value.trim(),
+        role: $("db-role").value.trim(), position: $("db-pos").value.trim(),
+        objections: $("db-obj").value, hypotheses: $("db-hyp").value, experiment: $("db-exp").value.trim(),
+      });
+      renderCli("db-cli", res.cli_cmd); renderDebate(res);
+    } catch (e) {
+      if (e.data && e.data.session) { renderDebate(e.data); toast("已达熔断上限，拒绝第 3 轮"); }
+      else $("db-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`;
+    }
+  });
+  $("btn-db-copy-brief").addEventListener("click", () => state.lastDebateBrief ? copyText(state.lastDebateBrief) : toast("请先加载或初始化会话"));
+
+  // Repo Check
+  $("btn-chk-run").addEventListener("click", async () => {
+    try {
+      const res = await apiPost("/api/actions/check_repo", {
+        root_idx: $("chk-root").value, path: $("chk-path").value.trim(),
+        max_mb: Number($("chk-max-mb").value || 5),
+      });
+      renderCli("chk-cli", res.cli_cmd);
+      const r = res.report;
+      const rows = (r.findings||[]).map((f)=>`<tr><td><span class="pill ${esc(f.severity)}">${esc(f.severity)}</span></td><td class="mono">${esc(f.kind)}</td><td class="mono">${esc(f.file)}${f.line?":"+f.line:""}</td><td>${esc(f.detail)}</td></tr>`).join("");
+      $("chk-result").innerHTML = `<div class="status-banner ${r.ok?"ok":"error"}"><strong>${r.ok?"PASS":"FAIL"}</strong> · 已扫描 ${r.files_scanned} 个文件 · errors=${r.errors} warnings=${r.warnings}</div>${rows?`<div class="table-wrap"><table><thead><tr><th>级别</th><th>类型</th><th>文件</th><th>详情</th></tr></thead><tbody>${rows}</tbody></table></div>`:""}`;
+    } catch (e) { $("chk-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
+  });
+
+  $("btn-copy-ssh").addEventListener("click", () => copyText($("ssh-hint").textContent));
+  $("btn-refresh").addEventListener("click", () => { loadOverview(); if (state.activeTab === "curves") fetchSelectedMetrics(); });
+  setInterval(() => { if ($("auto-refresh").checked) loadOverview(); }, 10000);
+  loadOverview();
+  loadPlugins();
+})();

@@ -6,7 +6,7 @@ This file tells AI coding assistants how to cleanly extend and use **Lab532-Visi
 
 1. **`src/vrk/core/`** — 100% task- and modality-agnostic infrastructure (`dash`, `viz`, `qc`, `passport`, `paper`, `hw`, `debate`, `repo_check`).
    - Do **not** import task-specific logic into `core/`.
-   - Keep `core/dash`, `core/passport`, `core/paper` (SVG/TeX/slides/bench), `core/hw` (op audit), `core/debate`, and `cli.py` **pure Python stdlib** (zero mandatory dependencies; lazy-import `fitz`, `torch`, `numpy`, `PIL`).
+   - Keep `core/dash` (`server.py`, `actions.py`, `collectors.py`, `log_parser.py`, `static/{index.html,style.css,app.js}`), `core/passport`, `core/paper` (SVG/TeX/slides/bench), `core/hw` (op audit), `core/debate`, and `cli.py` **pure Python stdlib** (zero mandatory dependencies; lazy-import `fitz`, `torch`, `numpy`, `PIL`).
    - Keep all exported HTML **zero external CDN** and reuse `vrk.core.viz` instead of hand-writing HTML/JS.
 2. **`src/vrk/modalities/`** — Unified data adapters (`rgb`, `raw`, `event`, `video`).
    - Every adapter inherits `ModalityAdapter` and implements `load`, `to_preview` (returns contiguous `uint8 (H, W, 3)` RGB), and `stats`.
