@@ -126,6 +126,9 @@ class TestWorkbenchServer(unittest.TestCase):
         with urllib.request.urlopen(self.base + "/static/style.css") as r:
             self.assertEqual(r.status, 200)
             self.assertIn(b"--accent", r.read())
+        with urllib.request.urlopen(self.base + "/static/help_data.js") as r:
+            self.assertEqual(r.status, 200)
+            self.assertIn(b"VRK_HELP_DOCS", r.read())
         with urllib.request.urlopen(self.base + "/static/app.js") as r:
             self.assertEqual(r.status, 200)
             self.assertIn(b"/api/actions/qc", r.read())

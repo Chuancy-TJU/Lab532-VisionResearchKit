@@ -60,7 +60,8 @@
   // Appearance (follows system preference by default) & Tabs
   const TAB_TITLES = {
     overview:"总览", curves:"训练曲线", html:"可视化网页", ab:"多模态 A/B",
-    qc:"动态质检", data:"血缘与账本", paper:"论文工作台", tools:"算子与辩论", config:"配置与安全",
+    qc:"动态质检", data:"血缘与账本", paper:"论文工作台", tools:"算子与辩论",
+    config:"配置与安全", help:"使用指南",
   };
   const THEME_MODES = ["auto", "dark", "light"];
   const THEME_LABELS = { auto:"外观: 自动", dark:"外观: 深色", light:"外观: 浅色" };
@@ -116,6 +117,7 @@
     const opts = roots.map((r, i) => `<option value="${i}" title="${esc(r)}">R${i}</option>`).join("");
     document.querySelectorAll("select.root-sel").forEach((sel) => {
       const prev = sel.value; sel.innerHTML = opts;
+      sel.title = "选择监控根目录编号（详见「配置与安全」中的 R0/R1 映射）";
       if (prev && Number(prev) < roots.length) sel.value = prev;
     });
     const bmRoot = $("bm-root");
@@ -653,6 +655,84 @@
       $("chk-result").innerHTML = `<div class="status-banner ${r.ok?"ok":"error"}"><strong>${r.ok?"PASS":"FAIL"}</strong> · 已扫描 ${r.files_scanned} 个文件 · errors=${r.errors} warnings=${r.warnings}</div>${rows?`<div class="table-wrap"><table><thead><tr><th>级别</th><th>类型</th><th>文件</th><th>详情</th></tr></thead><tbody>${rows}</tbody></table></div>`:""}`;
     } catch (e) { $("chk-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
   });
+
+  // Built-in Help Guide & Contextual Slide-Over Sheet
+  const HELP_DOCS = Array.isArray(window.VRK_HELP_DOCS) ? window.VRK_HELP_DOCS : [];
+  function renderHelpSectionHtml(doc, includeJump) {
+    const stepsHtml = (doc.steps || []).map((s) => `<li>${esc(s)}</li>`).join("");
+    const ctrlRows = (doc.controls || []).map((c) => (
+      `<tr><td class="mono" style="font-weight:600;white-space:nowrap;">${esc(c.name)}</td>` +
+      `<td><span class="control-kind">${esc(c.kind || "")}</span></td>` +
+      `<td>${esc(c.meaning)}</td></tr>`
+    )).join("");
+    const tipsHtml = (doc.tips && doc.tips.length)
+      ? `<div class="help-tips"><strong>使用提示</strong><ul>${doc.tips.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>`
+      : "";
+    const jumpBtn = (includeJump && doc.id !== "general")
+      ? `<button class="btn sm primary" data-help-jump="${esc(doc.id)}">前往此模块 →</button>`
+      : "";
+    return (
+      `<article class="card help-card" id="help-sec-${esc(doc.id)}">` +
+      `<div class="help-card-head"><div><span class="badge">${esc(doc.group)}</span> ` +
+      `<h3 class="help-card-title" style="display:inline;margin-left:6px;">${esc(doc.title)}</h3></div>${jumpBtn}</div>` +
+      `<p class="help-summary">${esc(doc.summary)}</p>` +
+      (stepsHtml ? `<div class="help-subhead">怎么使用</div><ol class="help-steps">${stepsHtml}</ol>` : "") +
+      (ctrlRows ? `<div class="help-subhead">按钮与控件说明</div><div class="table-wrap"><table><thead><tr><th>控件</th><th>类型</th><th>作用与说明</th></tr></thead><tbody>${ctrlRows}</tbody></table></div>` : "") +
+      tipsHtml +
+      `</article>`
+    );
+  }
+  function renderHelpGuide(query) {
+    const toc = $("help-toc"), box = $("help-content");
+    if (!toc || !box) return;
+    const q = String(query || "").trim().toLowerCase();
+    const matched = HELP_DOCS.filter((d) => {
+      if (!q) return true;
+      const hay = [
+        d.title, d.group, d.summary,
+        ...(d.steps || []),
+        ...(d.tips || []),
+        ...(d.controls || []).flatMap((c) => [c.name, c.kind, c.meaning]),
+      ].join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+    toc.innerHTML = HELP_DOCS.map((d) => `<button class="help-toc-btn" data-help-scroll="${esc(d.id)}">${esc(d.title)}</button>`).join("");
+    toc.querySelectorAll("[data-help-scroll]").forEach((b) => b.addEventListener("click", () => {
+      if ($("help-search").value.trim()) { $("help-search").value = ""; renderHelpGuide(""); }
+      const target = document.getElementById("help-sec-" + b.dataset.helpScroll);
+      if (target) target.scrollIntoView({ behavior:"smooth", block:"start" });
+    }));
+    box.innerHTML = matched.length
+      ? matched.map((d) => renderHelpSectionHtml(d, true)).join("")
+      : `<div class="card empty">未找到与 “${esc(query)}” 匹配的说明，试试搜 EV、LSC、熔断、R0 或 EMA。</div>`;
+    box.querySelectorAll("[data-help-jump]").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.helpJump)));
+  }
+  function openContextHelp(tabId) {
+    const key = (tabId && tabId !== "help") ? tabId : "general";
+    const doc = HELP_DOCS.find((d) => d.id === key) || HELP_DOCS[0];
+    if (!doc) return;
+    $("hd-title").textContent = `本页说明 · ${doc.title}`;
+    const generalDoc = key !== "general" ? HELP_DOCS.find((d) => d.id === "general") : null;
+    $("hd-body").innerHTML = renderHelpSectionHtml(doc, false) + (generalDoc ? renderHelpSectionHtml(generalDoc, false) : "");
+    $("help-backdrop").classList.add("open");
+  }
+  function closeContextHelp() { $("help-backdrop").classList.remove("open"); }
+  $("btn-help").addEventListener("click", () => openContextHelp(state.activeTab));
+  $("hd-close").addEventListener("click", closeContextHelp);
+  $("hd-open-full").addEventListener("click", () => { closeContextHelp(); switchTab("help"); });
+  $("help-backdrop").addEventListener("click", (ev) => { if (ev.target === $("help-backdrop")) closeContextHelp(); });
+  $("help-search").addEventListener("input", () => renderHelpGuide($("help-search").value));
+  $("btn-help-clear").addEventListener("click", () => { $("help-search").value = ""; renderHelpGuide(""); });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && $("help-backdrop").classList.contains("open")) { closeContextHelp(); return; }
+    if (["INPUT","SELECT","TEXTAREA"].includes(ev.target.tagName)) return;
+    if (ev.key === "?") {
+      ev.preventDefault();
+      if ($("help-backdrop").classList.contains("open")) closeContextHelp();
+      else openContextHelp(state.activeTab);
+    }
+  });
+  renderHelpGuide("");
 
   $("btn-copy-ssh").addEventListener("click", () => copyText($("ssh-hint").textContent));
   $("btn-refresh").addEventListener("click", () => { loadOverview(); if (state.activeTab === "curves") fetchSelectedMetrics(); });

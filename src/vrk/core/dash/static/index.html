@@ -61,6 +61,10 @@
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V7l8-4z"/></svg>
           <span>配置与安全</span>
         </button>
+        <button class="tab-btn" data-tab="help">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.8"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/></svg>
+          <span>使用指南</span>
+        </button>
       </div>
     </nav>
     <div class="sidebar-footer">零外网 CDN · 本地单端口<br>路径读写严格受限于根目录</div>
@@ -74,8 +78,9 @@
       </div>
       <div class="toolbar-right">
         <span id="last-updated">-</span>
-        <label class="auto-toggle"><input type="checkbox" id="auto-refresh" checked> 自动 10s</label>
-        <button class="btn sm" id="btn-refresh">刷新</button>
+        <label class="auto-toggle" title="勾选后每 10 秒自动刷新总览中的磁盘、GPU、tmux 和实验状态"><input type="checkbox" id="auto-refresh" checked> 自动 10s</label>
+        <button class="btn sm" id="btn-refresh" title="立即重新拉取总览数据（曲线页同时刷新曲线）">刷新</button>
+        <button class="btn sm" id="btn-help" title="查看当前页面的功能说明与每个按钮的含义（快捷键 ?）">? 本页说明</button>
         <button class="btn sm" id="btn-theme" title="切换外观：跟随系统 / 深色 / 浅色">外观: 自动</button>
       </div>
     </header>
@@ -113,13 +118,13 @@
   <!-- 2. Curves -->
   <section id="tab-curves" class="tab-panel">
     <div class="curve-layout">
-      <div class="card"><h3>选择对比实验 <button class="btn sm" id="btn-clear-runs">清空</button></h3><div id="curve-run-list" class="run-picker"></div></div>
+      <div class="card"><h3>选择对比实验 <button class="btn sm" id="btn-clear-runs" title="取消勾选所有已选对比实验">清空</button></h3><div id="curve-run-list" class="run-picker"></div></div>
       <div class="card">
         <div class="controls-row">
-          <label>指标: <select id="curve-metric"></select></label>
-          <label>EMA 平滑: <input type="range" id="curve-smooth" min="0" max="0.95" step="0.05" value="0.6" style="vertical-align:middle;"> <span id="curve-smooth-val" class="mono">0.60</span></label>
-          <label style="cursor:pointer;"><input type="checkbox" id="curve-logy"> Log Y</label>
-          <button class="btn" id="btn-curve-reload">重新拉取</button>
+          <label>指标: <select id="curve-metric" title="选择要对比的训练或验证指标"></select></label>
+          <label title="指数移动平均平滑系数（0 为原始曲线，越大越平滑）">EMA 平滑: <input type="range" id="curve-smooth" min="0" max="0.95" step="0.05" value="0.6" style="vertical-align:middle;"> <span id="curve-smooth-val" class="mono">0.60</span></label>
+          <label style="cursor:pointer;" title="将纵轴切换为 log10 对数坐标，便于观察后期 Loss 差异"><input type="checkbox" id="curve-logy"> Log Y</label>
+          <button class="btn" id="btn-curve-reload" title="重新从日志读取已选实验的最新曲线数据">重新拉取</button>
         </div>
         <div id="chart-wrap" class="chart-wrap"><svg id="curve-svg" viewBox="0 0 900 380" style="width:100%;height:auto;display:block;"></svg><div id="chart-tooltip" class="chart-tooltip"></div></div>
         <div id="curve-legend" class="legend"></div>
@@ -144,23 +149,23 @@
     <div class="card" style="margin-bottom:12px;">
       <div class="controls-row">
         <input type="search" id="ab-filter" placeholder="过滤目录..." style="width:150px;">
-        <button class="btn" id="btn-vis-refresh">重扫目录</button>
+        <button class="btn" id="btn-vis-refresh" title="跳过缓存，重新扫描包含图像或 RAW/Event 的结果目录">重扫目录</button>
         <label>A: <select id="ab-dir-a"></select></label>
         <label>B: <select id="ab-dir-b"></select></label>
-        <button class="btn primary" id="btn-ab-load">配对加载</button>
-        <button class="btn" id="btn-ab-to-qc" title="将当前 A/B 目录带入动态质检 Tab">发送到 QC 质检</button>
+        <button class="btn primary" id="btn-ab-load" title="按文件名或去扩展名自动配对 A 与 B 目录中的样本">配对加载</button>
+        <button class="btn" id="btn-ab-to-qc" title="将当前 A/B 目录分别填入动态质检的 Candidate 和 Baseline">发送到 QC 质检</button>
       </div>
       <div class="controls-row" style="margin-bottom:0;">
-        <button class="btn" id="ab-prev">← 上一张</button>
+        <button class="btn" id="ab-prev" title="上一张（快捷键 ←）">← 上一张</button>
         <select id="ab-scene" style="min-width:190px;"></select>
-        <button class="btn" id="ab-next">下一张 →</button>
-        <label class="mono" style="font-size:12px;">EV <input type="range" id="ab-ev" min="-3" max="3" step="0.5" value="0" style="width:90px;vertical-align:middle;"> <span id="ab-ev-val">0.0</span></label>
+        <button class="btn" id="ab-next" title="下一张（快捷键 →）">下一张 →</button>
+        <label class="mono" style="font-size:12px;" title="曝光补偿（-3 至 +3 EV，每档 2 倍亮度），仅对实时预览生效">EV <input type="range" id="ab-ev" min="-3" max="3" step="0.5" value="0" style="width:90px;vertical-align:middle;"> <span id="ab-ev-val">0.0</span></label>
         <span id="ab-stats" class="muted mono"></span>
         <span style="flex:1;"></span>
-        <button class="btn" id="ab-mode-btn">模式: 拉杆</button>
-        <button class="btn" id="ab-blink-btn">闪切 (Space)</button>
-        <button class="btn" id="ab-zoom-btn">1×</button>
-        <label style="cursor:pointer;font-size:12px;"><input type="checkbox" id="ab-pixel"> 像素锐化</label>
+        <button class="btn" id="ab-mode-btn" title="在「拉杆分屏」与「整图闪切」之间切换">模式: 拉杆</button>
+        <button class="btn" id="ab-blink-btn" title="切换为整图闪切并在 A/B 间原地翻转（快捷键 Space）">闪切 (Space)</button>
+        <button class="btn" id="ab-zoom-btn" title="循环切换放大倍率：1× / 2× / 3×">1×</button>
+        <label style="cursor:pointer;font-size:12px;" title="开启最近邻像素渲染，放大看清像素锯齿与伪影"><input type="checkbox" id="ab-pixel"> 像素锐化</label>
       </div>
     </div>
     <div class="ab-stage" id="ab-stage">
@@ -194,8 +199,8 @@
       <div class="controls-row">
         <label>任务: <select id="qc-task"></select></label>
         <label>模态: <select id="qc-modality"><option value="auto">auto</option><option value="rgb">rgb</option><option value="raw">raw</option><option value="event">event</option><option value="video">video</option></select></label>
-        <label>Top-K: <input type="number" id="qc-topk" value="8" min="1" max="50" style="width:72px;"></label>
-        <label>EV: <input type="number" id="qc-ev" value="0" step="0.5" min="-6" max="6" style="width:72px;"></label>
+        <label title="导出到重点榜单和交互网页的最差/最退化样本数量（1–50）">Top-K: <input type="number" id="qc-topk" value="8" min="1" max="50" style="width:72px;"></label>
+        <label title="生成预览图时的曝光补偿（-6 至 +6 EV）">EV: <input type="number" id="qc-ev" value="0" step="0.5" min="-6" max="6" style="width:72px;"></label>
         <label>Candidate 标签: <input type="text" id="qc-label-pred" value="Candidate" style="width:110px;"></label>
         <label>Baseline 标签: <input type="text" id="qc-label-base" value="Baseline" style="width:110px;"></label>
         <button class="btn primary" id="btn-qc-run">运行动态质检</button>
@@ -222,14 +227,14 @@
         <div class="controls-row">
           <label>模态: <select id="pp-modality"><option value="auto">auto</option><option value="raw">raw</option><option value="rgb">rgb</option><option value="event">event</option><option value="video">video</option></select></label>
           <label>Bayer: <input type="text" id="pp-bayer" placeholder="RGGB" style="width:76px;"></label>
-          <label>LSC: <select id="pp-lsc"><option value="unset">未指定</option><option value="true">已应用</option><option value="false">未应用</option></select></label>
+          <label title="镜头阴影校正（Lens Shading Correction）状态，防混用前后数据">LSC: <select id="pp-lsc"><option value="unset">未指定</option><option value="true">已应用</option><option value="false">未应用</option></select></label>
           <label>黑电平: <input type="number" id="pp-blc" placeholder="-" style="width:78px;"></label>
           <label>白电平: <input type="number" id="pp-wl" placeholder="-" style="width:86px;"></label>
-          <label>漂移阈值: <input type="number" id="pp-drift" value="1.8" step="0.1" min="1.1" style="width:72px;"></label>
+          <label title="校验时若两套数据采样均值比例超过该倍数则发出曝光漂移告警">漂移阈值: <input type="number" id="pp-drift" value="1.8" step="0.1" min="1.1" style="width:72px;"></label>
         </div>
         <div class="controls-row">
-          <button class="btn primary" id="btn-pp-create">生成护照</button>
-          <button class="btn ok" id="btn-pp-verify">校验 / 对比口径</button>
+          <button class="btn primary" id="btn-pp-create" title="计算文件清单哈希与统计信息并写入目标目录下的 passport.json">生成护照</button>
+          <button class="btn ok" id="btn-pp-verify" title="检查目标数据集完整性，并与基准 passport.json 对比口径与曝光漂移">校验 / 对比口径</button>
         </div>
         <div id="pp-result"></div>
         <div id="pp-cli"></div>
@@ -241,12 +246,12 @@
           <select class="root-sel" id="ld-root"></select>
           <input type="text" id="ld-path" value="outputs/vrk_workbench/ledger.jsonl">
           <button class="btn sm" data-pick-root="ld-root" data-pick-input="ld-path" data-pick-kind="file" data-pick-exts="jsonl">浏览</button>
-          <button class="btn primary" id="btn-ld-load">加载</button>
+          <button class="btn primary" id="btn-ld-load" title="读取指定 ledger.jsonl 并按筛选条件展示">加载</button>
         </div>
         <div class="controls-row">
           <input type="text" id="ld-filter-task" placeholder="按任务过滤" style="width:120px;">
           <input type="text" id="ld-filter-ref" placeholder="按 Paper Ref 过滤" style="width:130px;">
-          <button class="btn" id="btn-ld-copy-md">复制 Markdown 表</button>
+          <button class="btn" id="btn-ld-copy-md" title="把当前表格复制为标准 Markdown 格式">复制 Markdown 表</button>
         </div>
         <div class="form-grid" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">
           <label class="field"><span>实验名 *</span><input type="text" id="ld-add-name" placeholder="ExpA_ours"></label>
@@ -256,7 +261,7 @@
         </div>
         <div class="controls-row">
           <input type="text" id="ld-add-notes" placeholder="备注（可选）" style="flex:1;min-width:160px;">
-          <button class="btn ok" id="btn-ld-add">+ 新增记录</button>
+          <button class="btn ok" id="btn-ld-add" title="向 ledger.jsonl 末尾追加一条记录（若文件不存在会自动创建）">+ 新增记录</button>
         </div>
         <div id="ld-result"></div>
         <div id="ld-cli"></div>
@@ -277,8 +282,8 @@
       <h3>LaTeX 静态机审 (texlint)</h3>
       <div class="controls-row">
         <div class="path-row" style="flex:1;min-width:280px;"><select class="root-sel" id="tl-root"></select><input type="text" id="tl-target" placeholder="paper/main.tex 或 paper/"><button class="btn sm" data-pick-root="tl-root" data-pick-input="tl-target" data-pick-kind="all" data-pick-exts="tex,pdf">浏览</button></div>
-        <label>页数上限: <input type="number" id="tl-max-pages" placeholder="可选" min="1" style="width:76px;"></label>
-        <button class="btn primary" id="btn-tl-run">开始机审</button>
+        <label title="可选。若已安装 PyMuPDF 且同目录存在 PDF，将核验页数上限">页数上限: <input type="number" id="tl-max-pages" placeholder="可选" min="1" style="width:76px;"></label>
+        <button class="btn primary" id="btn-tl-run" title="检查术语泄露、引用/标签、@source 表格数值、日志 Overfull 等">开始机审</button>
         <button class="btn" id="btn-tl-copy-md">复制 MD 报告</button>
       </div>
       <div id="tl-result"></div>
@@ -296,9 +301,9 @@
         </label>
       </div>
       <div class="controls-row">
-        <label>最小字号 (pt): <input type="number" id="fl-min-font" value="7.0" step="0.5" min="4" style="width:76px;"></label>
-        <label>最大留白比例: <input type="number" id="fl-max-ws" value="0.48" step="0.02" min="0.1" max="0.95" style="width:82px;"></label>
-        <button class="btn primary" id="btn-fl-run">体检并预览</button>
+        <label title="SVG 文本字号低于该阈值将报 error">最小字号 (pt): <input type="number" id="fl-min-font" value="7.0" step="0.5" min="4" style="width:76px;"></label>
+        <label title="内容外接框外的留白占比上限，超过将报 warn">最大留白比例: <input type="number" id="fl-max-ws" value="0.48" step="0.02" min="0.1" max="0.95" style="width:82px;"></label>
+        <button class="btn primary" id="btn-fl-run" title="体检图像排版与符号一致性并在左侧预览">体检并预览</button>
       </div>
       <div id="fl-result"></div>
       <div id="fl-cli"></div>
@@ -309,9 +314,9 @@
       <div class="controls-row">
         <label>标题: <input type="text" id="sl-title" value="组会汇报" style="width:200px;"></label>
         <div class="path-row" style="flex:1;min-width:240px;"><select class="root-sel" id="sl-root"></select><input type="text" id="sl-out" value="outputs/vrk_workbench/slides/talk.html" placeholder="输出 HTML 相对路径"></div>
-        <label style="cursor:pointer;"><input type="checkbox" id="sl-embed"> Base64 内嵌图片</label>
-        <button class="btn" id="btn-sl-sample">填入示例模板</button>
-        <button class="btn primary" id="btn-sl-build">生成并打开</button>
+        <label style="cursor:pointer;" title="将本地引用图片以 Base64 内嵌进单个 HTML 文件，方便离线分享"><input type="checkbox" id="sl-embed"> Base64 内嵌图片</label>
+        <button class="btn" id="btn-sl-sample" title="填入两页示例 Markdown 模板">填入示例模板</button>
+        <button class="btn primary" id="btn-sl-build" title="编译生成零外网 16:9 HTML 幻灯片并提供打开按钮">生成并打开</button>
       </div>
       <textarea id="sl-md" rows="12" placeholder="用 --- 分隔每页幻灯片，支持 # 标题、- 要点、| 表格 |、![alt](path)、> 演讲备注"></textarea>
       <div id="sl-result" style="margin-top:10px;"></div>
@@ -343,8 +348,8 @@
           <h3>算子列表 / PyTorch print(model) 粘贴即检</h3>
           <textarea id="hw-input" rows="10" placeholder="直接粘贴空格分隔算子名（如 Conv2d ReLU LayerNorm FFT）或完整的 PyTorch print(model) 输出..."></textarea>
           <div class="controls-row" style="margin-top:8px;">
-            <button class="btn primary" id="btn-hw-audit">开始体检</button>
-            <button class="btn" id="btn-hw-sample">填入示例模型</button>
+            <button class="btn primary" id="btn-hw-audit" title="解析算子或 PyTorch 模型结构并评估 FPGA/边缘友好度">开始体检</button>
+            <button class="btn" id="btn-hw-sample" title="填入一段示例 PyTorch print(model) 文本">填入示例模型</button>
           </div>
           <div id="hw-cli"></div>
         </div>
@@ -369,7 +374,7 @@
           <h3>初始化新辩论</h3>
           <label class="field" style="margin-bottom:8px;"><span>议题 (Topic)</span><input type="text" id="db-topic" placeholder="RAW linear vs sRGB pretraining"></label>
           <label class="field" style="margin-bottom:8px;"><span>初始假设（每行一条）</span><textarea id="db-assumptions" rows="3" placeholder="Linear RAW domain reduces aliasing"></textarea></label>
-          <button class="btn primary" id="btn-db-init">初始化会话（硬上限 2 轮）</button>
+          <button class="btn primary" id="btn-db-init" title="在指定路径创建新的假设账本辩论 JSON（硬上限 2 轮）">初始化会话（硬上限 2 轮）</button>
         </div>
     <div class="card-nested card" style="padding:14px;">
           <h3>追加一轮记录</h3>
@@ -380,7 +385,7 @@
           <label class="field" style="margin-bottom:6px;"><span>核心立场 *</span><input type="text" id="db-pos" placeholder="保留 RAW 域输入与 CFA-aware stem"></label>
           <label class="field" style="margin-bottom:6px;"><span>反驳点（每行一条）</span><textarea id="db-obj" rows="2"></textarea></label>
           <label class="field" style="margin-bottom:8px;"><span>新增假设（每行一条，第 2 轮为空将触发低增益熔断）</span><textarea id="db-hyp" rows="2"></textarea></label>
-          <button class="btn ok" id="btn-db-add">记录本轮</button>
+          <button class="btn ok" id="btn-db-add" title="追加本轮记录；若已触发熔断将拒绝第 3 轮">记录本轮</button>
         </div>
       </div>
       <div id="db-result" style="margin-top:12px;"></div>
@@ -404,7 +409,7 @@
       <div class="controls-row">
         <div class="path-row" style="flex:1;min-width:260px;"><select class="root-sel" id="chk-root"></select><input type="text" id="chk-path" placeholder="留空扫描根目录，或指定仓库子目录"><button class="btn sm" data-pick-root="chk-root" data-pick-input="chk-path" data-pick-kind="dir">浏览</button></div>
         <label>大文件阈值 (MB): <input type="number" id="chk-max-mb" value="5" min="0.5" step="0.5" style="width:72px;"></label>
-        <button class="btn primary" id="btn-chk-run">扫描安全卫生</button>
+        <button class="btn primary" id="btn-chk-run" title="扫描个人路径、硬编码 IP、密钥/Token 与超大文件">扫描安全卫生</button>
       </div>
       <div id="chk-result"></div>
       <div id="chk-cli"></div>
@@ -437,7 +442,34 @@
       </table>
     </div>
   </section>
+
+  <!-- 10. Built-in Help Guide -->
+  <section id="tab-help" class="tab-panel">
+    <div class="card">
+      <h3>使用指南与按钮说明书</h3>
+      <div class="help-search-row">
+        <input type="search" id="help-search" placeholder="搜索模块、按钮、快捷键或概念（如 EV、LSC、熔断、R0、EMA）..." style="flex:1;min-width:260px;">
+        <button class="btn sm" id="btn-help-clear">清空搜索</button>
+      </div>
+      <div id="help-toc" class="help-toc"></div>
+    </div>
+    <div id="help-content" style="margin-top:14px;"></div>
+  </section>
 </main>
+  </div>
+</div>
+
+<!-- Contextual Help Slide-Over Sheet -->
+<div id="help-backdrop" class="help-backdrop" role="dialog" aria-modal="true" aria-labelledby="hd-title">
+  <div class="help-sheet">
+    <div class="help-sheet-head glass">
+      <span id="hd-title">本页说明</span>
+      <div style="display:flex;gap:6px;">
+        <button class="btn sm" id="hd-open-full">打开完整指南</button>
+        <button class="btn sm" id="hd-close">关闭</button>
+      </div>
+    </div>
+    <div id="hd-body" class="help-sheet-body"></div>
   </div>
 </div>
 
@@ -463,6 +495,7 @@
 </div>
 <div id="toast" class="toast"></div>
 
+<script src="/static/help_data.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
