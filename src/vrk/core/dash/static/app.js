@@ -57,15 +57,39 @@
     return data;
   }
 
-  // Theme & Tabs
-  document.documentElement.setAttribute("data-theme", localStorage.getItem("vrk_theme") || "dark");
+  // Appearance (follows system preference by default) & Tabs
+  const TAB_TITLES = {
+    overview:"总览", curves:"训练曲线", html:"可视化网页", ab:"多模态 A/B",
+    qc:"动态质检", data:"血缘与账本", paper:"论文工作台", tools:"算子与辩论", config:"配置与安全",
+  };
+  const THEME_MODES = ["auto", "dark", "light"];
+  const THEME_LABELS = { auto:"外观: 自动", dark:"外观: 深色", light:"外观: 浅色" };
+  function applyThemeMode(mode) {
+    const m = THEME_MODES.includes(mode) ? mode : "auto";
+    if (m === "auto") {
+      document.documentElement.removeAttribute("data-theme");
+      localStorage.removeItem("vrk_theme");
+    } else {
+      document.documentElement.setAttribute("data-theme", m);
+      localStorage.setItem("vrk_theme", m);
+    }
+    $("btn-theme").textContent = THEME_LABELS[m];
+  }
+  applyThemeMode(localStorage.getItem("vrk_theme") || "auto");
   $("btn-theme").addEventListener("click", () => {
-    const nxt = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-    document.documentElement.setAttribute("data-theme", nxt); localStorage.setItem("vrk_theme", nxt); renderCurves();
+    const cur = localStorage.getItem("vrk_theme") || "auto";
+    const nxt = THEME_MODES[(THEME_MODES.indexOf(cur) + 1) % THEME_MODES.length];
+    applyThemeMode(nxt);
+    renderCurves();
   });
   function switchTab(tab) {
-    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    document.querySelectorAll(".tab-btn").forEach((b) => {
+      const act = b.dataset.tab === tab;
+      b.classList.toggle("active", act);
+      if (act) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + tab));
+    const titleEl = $("view-title"); if (titleEl) titleEl.textContent = TAB_TITLES[tab] || tab;
     state.activeTab = tab;
     if (tab === "html" && !state.htmlItems.length) loadHtmlFiles(false);
     if (tab === "ab" && !state.visDirs.length) loadVisDirs(false);
@@ -74,11 +98,18 @@
   }
   document.querySelectorAll(".tab-btn").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
   document.querySelectorAll(".sub-tabs").forEach((group) => {
-    group.querySelectorAll(".sub-tab-btn").forEach((btn) => btn.addEventListener("click", () => {
-      group.querySelectorAll(".sub-tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      const parent = group.parentElement;
-      parent.querySelectorAll(":scope > .sub-panel").forEach((p) => p.classList.toggle("active", p.id === "sub-" + btn.dataset.sub));
-    }));
+    group.querySelectorAll(".sub-tab-btn").forEach((btn) => {
+      btn.setAttribute("aria-pressed", btn.classList.contains("active") ? "true" : "false");
+      btn.addEventListener("click", () => {
+        group.querySelectorAll(".sub-tab-btn").forEach((b) => {
+          const act = b === btn;
+          b.classList.toggle("active", act);
+          b.setAttribute("aria-pressed", act ? "true" : "false");
+        });
+        const parent = group.parentElement;
+        parent.querySelectorAll(":scope > .sub-panel").forEach((p) => p.classList.toggle("active", p.id === "sub-" + btn.dataset.sub));
+      });
+    });
   });
 
   function populateRootSelects(roots) {

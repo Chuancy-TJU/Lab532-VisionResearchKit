@@ -7,34 +7,82 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header class="header">
-  <div class="brand">
-    <span>Lab532-VisionResearchKit</span>
-    <span class="badge" id="ver-badge">vrk dash</span>
-    <span id="host-badge" class="muted mono" style="font-size:11.5px;font-weight:500;"></span>
-  </div>
-  <nav class="tabs">
-    <button class="tab-btn active" data-tab="overview">总览</button>
-    <button class="tab-btn" data-tab="curves">曲线</button>
-    <button class="tab-btn" data-tab="html">网页库</button>
-    <button class="tab-btn" data-tab="ab">A/B 快看</button>
-    <button class="tab-btn" data-tab="qc">动态质检</button>
-    <button class="tab-btn" data-tab="data">血缘与账本</button>
-    <button class="tab-btn" data-tab="paper">论文工作台</button>
-    <button class="tab-btn" data-tab="tools">算子与辩论</button>
-    <button class="tab-btn" data-tab="config">配置与安全</button>
-  </nav>
-  <div class="header-right">
-    <span id="last-updated">-</span>
-    <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="auto-refresh" checked> 10s</label>
-    <button class="btn" id="btn-refresh">刷新</button>
-    <button class="btn" id="btn-theme">主题</button>
-  </div>
-</header>
+<div class="app-shell">
+  <aside class="sidebar glass" aria-label="主导航">
+    <div class="sidebar-brand">
+      <div class="brand-mark" aria-hidden="true">VRK</div>
+      <div class="brand-meta">
+        <div class="brand-name">Lab532 ResearchKit</div>
+        <div class="brand-sub"><span class="badge" id="ver-badge">vrk dash</span></div>
+      </div>
+    </div>
+    <nav class="sidebar-nav">
+      <div class="nav-group">
+        <div class="nav-group-label">监控与观测</div>
+        <button class="tab-btn active" data-tab="overview" aria-current="page">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>总览</span>
+        </button>
+        <button class="tab-btn" data-tab="curves">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 7-8"/><path d="M3 20h18"/></svg>
+          <span>训练曲线</span>
+        </button>
+        <button class="tab-btn" data-tab="html">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg>
+          <span>可视化网页</span>
+        </button>
+        <button class="tab-btn" data-tab="ab">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>
+          <span>多模态 A/B</span>
+        </button>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-label">质量与数据</div>
+        <button class="tab-btn" data-tab="qc">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <span>动态质检</span>
+        </button>
+        <button class="tab-btn" data-tab="data">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6M4 11.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
+          <span>血缘与账本</span>
+        </button>
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-label">论文与工具</div>
+        <button class="tab-btn" data-tab="paper">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>
+          <span>论文工作台</span>
+        </button>
+        <button class="tab-btn" data-tab="tools">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>
+          <span>算子与辩论</span>
+        </button>
+        <button class="tab-btn" data-tab="config">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V7l8-4z"/></svg>
+          <span>配置与安全</span>
+        </button>
+      </div>
+    </nav>
+    <div class="sidebar-footer">零外网 CDN · 本地单端口<br>路径读写严格受限于根目录</div>
+  </aside>
 
-<div id="alerts-bar" class="alerts"></div>
+  <div class="workspace">
+    <header class="toolbar glass">
+      <div class="toolbar-left">
+        <h1 class="view-title" id="view-title">总览</h1>
+        <span id="host-badge" class="host-chip"></span>
+      </div>
+      <div class="toolbar-right">
+        <span id="last-updated">-</span>
+        <label class="auto-toggle"><input type="checkbox" id="auto-refresh" checked> 自动 10s</label>
+        <button class="btn sm" id="btn-refresh">刷新</button>
+        <button class="btn sm" id="btn-theme" title="切换外观：跟随系统 / 深色 / 浅色">外观: 自动</button>
+      </div>
+    </header>
 
-<main class="container">
+    <div id="alerts-bar" class="alerts"></div>
+
+    <main class="container">
   <!-- 1. Overview -->
   <section id="tab-overview" class="tab-panel active">
     <div class="section-title"><span>磁盘水位</span></div>
@@ -317,13 +365,13 @@
         <button class="btn" id="btn-db-copy-brief">复制 Decision Brief</button>
       </div>
       <div class="grid-2" style="margin-top:8px;">
-        <div class="card" style="background:var(--panel-2);">
+    <div class="card-nested card" style="padding:14px;">
           <h3>初始化新辩论</h3>
           <label class="field" style="margin-bottom:8px;"><span>议题 (Topic)</span><input type="text" id="db-topic" placeholder="RAW linear vs sRGB pretraining"></label>
           <label class="field" style="margin-bottom:8px;"><span>初始假设（每行一条）</span><textarea id="db-assumptions" rows="3" placeholder="Linear RAW domain reduces aliasing"></textarea></label>
           <button class="btn primary" id="btn-db-init">初始化会话（硬上限 2 轮）</button>
         </div>
-        <div class="card" style="background:var(--panel-2);">
+    <div class="card-nested card" style="padding:14px;">
           <h3>追加一轮记录</h3>
           <div class="form-grid">
             <label class="field"><span>角色</span><input type="text" id="db-role" value="Advocate"></label>
@@ -390,11 +438,13 @@
     </div>
   </section>
 </main>
+  </div>
+</div>
 
 <!-- Shared Directory / File Picker Modal -->
 <div id="browse-modal" class="modal-backdrop">
   <div class="modal-box">
-    <div class="modal-head"><span id="bm-title">选择路径</span><button class="btn sm" id="bm-close">关闭</button></div>
+    <div class="modal-head glass"><span id="bm-title">选择路径</span><button class="btn sm" id="bm-close">关闭</button></div>
     <div class="modal-bar">
       <select id="bm-root"></select>
       <button class="btn sm" id="bm-up">↑ 上一级</button>
