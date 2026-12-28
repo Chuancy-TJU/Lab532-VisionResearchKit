@@ -84,6 +84,7 @@
         </button>
         <h1 class="view-title" id="view-title">总览</h1>
         <span id="host-badge" class="host-chip"></span>
+        <select id="global-root-filter" class="global-root-sel" title="全局项目筛选：选择后总览、曲线、HTML 与 A/B 目录树只显示该项目"><option value="all">全部项目</option></select>
       </div>
       <div class="toolbar-right">
         <span id="last-updated">-</span>
@@ -102,12 +103,12 @@
     <main class="container">
   <!-- 1. Overview -->
   <section id="tab-overview" class="tab-panel active">
-    <div class="section-title"><span>磁盘水位</span></div>
-    <div id="disks-grid" class="grid grid-disks"></div>
-    <div class="section-title"><span>GPU 状态</span><span class="muted" style="font-size:var(--text-footnote);font-weight:400;">空闲告警已启用 60s 防抖</span></div>
-    <div id="gpus-grid" class="grid grid-gpus"></div>
-    <div class="section-title"><span>tmux 会话</span><span class="muted" style="font-size:var(--text-footnote);font-weight:400;">点击查看最近输出</span></div>
-    <div class="card">
+    <div class="section-title collapsible-head" data-collapse-sec="disks"><span class="sec-chev">▾</span><span>磁盘水位</span></div>
+    <div id="disks-grid" class="grid grid-disks" data-sec-body="disks"></div>
+    <div class="section-title collapsible-head" data-collapse-sec="gpus"><span class="sec-chev">▾</span><span>GPU 状态</span><span class="muted" style="font-size:var(--text-footnote);font-weight:400;">空闲告警已启用 60s 防抖</span></div>
+    <div id="gpus-grid" class="grid grid-gpus" data-sec-body="gpus"></div>
+    <div class="section-title collapsible-head" data-collapse-sec="tmux"><span class="sec-chev">▾</span><span>tmux 会话</span><span class="muted" style="font-size:var(--text-footnote);font-weight:400;">点击查看最近输出</span></div>
+    <div class="card" data-sec-body="tmux">
       <div id="tmux-list" class="tmux-list"></div>
       <div id="tmux-drawer" class="drawer">
         <div class="drawer-head">
@@ -134,7 +135,10 @@
       </div>
       <select id="exp-tag-filter" title="按自定义标签筛选"><option value="">全部标签</option></select>
       <input type="search" id="exp-search" placeholder="搜名称 / 别名 / 备注..." style="width:180px;">
-      <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="exp-group-toggle"> 按目录分组</label>
+      <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="exp-group-toggle" checked> 项目层级树</label>
+      <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="exp-pin-running" checked> 运行中置顶</label>
+      <button class="btn sm" id="btn-exp-expand-all" title="展开所有实验目录分组">全展开</button>
+      <button class="btn sm" id="btn-exp-collapse-all" title="折叠所有实验目录分组">全折叠</button>
       <button class="btn sm" id="btn-exp-diff" disabled title="勾选恰好 2 个实验后，对比其主配置文件差异">对比配置 Diff</button>
     </div>
     <div class="table-wrap">
@@ -160,7 +164,14 @@
   <!-- 2. Curves -->
   <section id="tab-curves" class="tab-panel">
     <div class="curve-layout">
-      <div class="card"><h3>选择对比实验 <button class="btn sm" id="btn-clear-runs" title="取消勾选所有已选对比实验">清空</button></h3><div id="curve-run-list" class="run-picker"></div></div>
+      <div class="card">
+        <h3>选择对比实验 <button class="btn sm" id="btn-clear-runs" title="取消勾选所有已选对比实验">清空</button></h3>
+        <div class="curve-picker-tools">
+          <input type="search" id="curve-run-search" placeholder="搜实验名 / 项目 / 标签..." style="width:100%;">
+          <label class="auto-toggle" style="font-size:var(--text-caption);margin-top:6px;"><input type="checkbox" id="curve-hide-archived" checked> 隐藏归档/废弃</label>
+        </div>
+        <div id="curve-run-list" class="run-picker"></div>
+      </div>
       <div class="card">
         <div class="controls-row">
           <label>指标: <select id="curve-metric" title="选择要对比的训练或验证指标"></select></label>
@@ -197,7 +208,10 @@
         <button class="filter-pill" data-hf="deprecated">已废弃</button>
       </div>
       <input type="search" id="html-search" placeholder="筛选标题、路径、标签..." style="min-width:220px;">
-      <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="html-group-toggle" checked> 按目录分组</label>
+      <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="html-fold-scenes" checked> 仅看入口页（折叠场景子页）</label>
+      <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="html-group-toggle" checked> 项目层级树</label>
+      <button class="btn sm" id="btn-html-expand-all">全展开</button>
+      <button class="btn sm" id="btn-html-collapse-all">全折叠</button>
       <button class="btn primary" id="btn-html-refresh">重新扫描</button>
       <span id="html-count" class="muted"></span>
     </div>
@@ -215,12 +229,37 @@
   <!-- 4. A/B Quick Viewer -->
   <section id="tab-ab" class="tab-panel">
     <div class="card" style="margin-bottom:12px;">
+      <div class="ab-pick-grid">
+        <div class="ab-side-box">
+          <span class="ab-side-label">A（预测 / 新方案）</span>
+          <span id="ab-chip-a" class="ab-path-chip mono" title="">未选择</span>
+          <button class="btn sm primary" id="btn-ab-tree-a" title="按 项目→实验→数据集→iter 层级树选择目录 A">树形选择 A</button>
+          <button class="btn sm" id="btn-ab-browse-a" title="从全部监控目录中任意选择文件夹（含 data/）">任意目录</button>
+        </div>
+        <button class="btn sm" id="btn-ab-swap" title="互换 A 与 B 的目录">⇄ 互换</button>
+        <div class="ab-side-box">
+          <span class="ab-side-label">B（对照 / LQ 输入）</span>
+          <span id="ab-chip-b" class="ab-path-chip mono" title="">未选择</span>
+          <button class="btn sm primary" id="btn-ab-tree-b" title="按 项目→实验→数据集→iter 层级树选择目录 B">树形选择 B</button>
+          <button class="btn sm" id="btn-ab-browse-b" title="从全部监控目录中任意选择文件夹（含 data/）">任意目录</button>
+        </div>
+      </div>
+      <div class="controls-row lq-bar">
+        <span class="lq-tag">LQ 输入基准</span>
+        <button class="btn sm" id="btn-ab-pick-lq" title="选择任意文件夹作为 LQ / 网络输入基准目录（可设为 B 侧对比）">选择 LQ 文件夹…</button>
+        <select id="ab-lq-select" style="min-width:190px;max-width:300px;" title="已收藏的常用 LQ 输入目录"><option value="">常用 LQ 预设…</option></select>
+        <button class="btn sm ok" id="btn-ab-vs-lq" title="将所选 LQ 目录填入 B 侧并立即与 A 配对对比">A vs LQ</button>
+        <button class="btn sm" id="btn-ab-save-lq" title="将当前 B 侧目录收藏为常用 LQ 预设（保存在 workspace_meta.json）">📌 收藏 B 为 LQ</button>
+        <button class="btn sm danger" id="btn-ab-del-lq" title="删除选中的常用 LQ 预设">删</button>
+        <span style="flex:1;"></span>
+        <label id="ab-iter-wrap" class="mono" style="font-size:var(--text-caption);display:none;">切 iter: <select id="ab-iter-sel"></select></label>
+      </div>
       <div class="controls-row">
-        <input type="search" id="ab-filter" placeholder="过滤目录..." style="width:150px;">
+        <input type="search" id="ab-filter" placeholder="过滤目录..." style="width:140px;display:none;">
+        <select id="ab-dir-a" style="display:none;"></select>
+        <select id="ab-dir-b" style="display:none;"></select>
         <button class="btn" id="btn-vis-refresh" title="跳过缓存，重新扫描包含图像或 RAW/Event 的结果目录">重扫目录</button>
-        <label>A: <select id="ab-dir-a"></select></label>
-        <label>B: <select id="ab-dir-b"></select></label>
-        <button class="btn primary" id="btn-ab-load" title="按文件名或去扩展名自动配对 A 与 B 目录中的样本">配对加载</button>
+        <button class="btn primary" id="btn-ab-load" title="按文件名/stem/模糊规则自动配对 A 与 B 目录中的样本">配对加载</button>
         <button class="btn" id="btn-ab-export" title="调用 vrk.core.viz 导出可分享的离线 A/B 对比 HTML 网页">导出离线分享网页</button>
         <button class="btn" id="btn-ab-to-qc" title="将当前 A/B 目录分别填入动态质检的 Candidate 和 Baseline">发送到 QC 质检</button>
         <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="ab-hide-archived" checked> 隐藏归档/废弃</label>
@@ -235,20 +274,24 @@
         <span style="flex:1;"></span>
         <button class="btn" id="ab-mode-btn" title="在「拉杆分屏」与「整图闪切」之间切换">模式: 拉杆</button>
         <button class="btn" id="ab-blink-btn" title="切换为整图闪切并在 A/B 间原地翻转（快捷键 Space）">闪切 (Space)</button>
+        <button class="btn" id="ab-pan-toggle" title="放大后切换为抓手拖动平移画面（也可随时按住 Shift 拖动）">抓手平移</button>
         <button class="btn" id="ab-residual-btn" title="切换为 |A - B| × Gain Inferno 残差热力图模式">残差热力图</button>
         <label class="mono" id="ab-gain-wrap" style="font-size:12px;display:none;" title="残差热力图放大倍数">×<input type="range" id="ab-gain" min="1" max="20" step="1" value="5" style="width:74px;vertical-align:middle;"> <span id="ab-gain-val">5</span></label>
         <button class="btn" id="ab-probe-toggle" title="悬停图像时显示精确坐标、RGB/RAW 数值与差值探针">像素探针</button>
-        <button class="btn" id="ab-fft-btn" title="计算当前视图（或框选 ROI）的 2D FFT 频谱对比">2D FFT 频谱</button>
-        <button class="btn" id="ab-zoom-btn" title="循环切换放大倍率：1× / 2× / 3×">1×</button>
+        <button class="btn" id="ab-roi-fft-btn" title="开启后在图上拖拽框选 ROI 计算局部 2D FFT 频谱">框选 ROI FFT</button>
+        <button class="btn" id="ab-fft-btn" title="计算全图 2D FFT 频谱对比">全图 FFT</button>
+        <button class="btn" id="ab-zoom-btn" title="循环切换放大倍率：1× / 2× / 3× / 4× / 6×（也可 Ctrl+滚轮缩放）">1×</button>
+        <button class="btn sm" id="ab-reset-view" title="重置缩放和平移偏移">重置视图</button>
         <label style="cursor:pointer;font-size:12px;" title="开启最近邻像素渲染，放大看清像素锯齿与伪影"><input type="checkbox" id="ab-pixel"> 像素锐化</label>
       </div>
     </div>
     <div class="ab-stage" id="ab-stage">
-      <div class="empty" id="ab-empty">选择任意两个包含 RGB / RAW(.npz/.dng) / Event(.npz/.h5) 的目录，点击「配对加载」即可拉杆 / 闪切对比，支持 EV 曝光调节。</div>
+      <div class="empty" id="ab-empty">点击「树形选择 A / B」或「选择 LQ 文件夹」并「配对加载」，即可对比预测输出与 LQ 输入/对照组。</div>
       <div class="ab-viewport" id="ab-viewport" style="display:none;">
         <img id="ab-img-b" alt="B" draggable="false">
         <div class="ab-layer-a" id="ab-layer-a"><img id="ab-img-a" alt="A" draggable="false"></div>
         <img id="ab-img-residual" alt="Residual" draggable="false" style="display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;">
+        <div id="ab-roi-box" class="ab-roi-box" style="display:none;"></div>
         <div class="ab-divider" id="ab-divider"><div class="ab-knob">↔</div></div>
         <div class="ab-tag left" id="ab-tag-a">A</div>
         <div class="ab-tag right" id="ab-tag-b">B</div>
@@ -265,6 +308,7 @@
       <div class="controls-row">
         <button class="btn" id="btn-q-pause">暂停调度</button>
         <button class="btn" id="btn-q-refresh">刷新队列</button>
+        <select id="q-from-exp" style="min-width:220px;" title="选择一个现有实验，自动填入工作目录与建议任务名"><option value="">从已有实验填入目录…</option></select>
         <span class="muted" style="font-size:var(--text-footnote);">队列持久化于 <code>~/.config/lab532-vrk/queue.json</code> · 绝不抢占其他同学正在使用的 GPU · 启动自动记录 git 快照</span>
       </div>
       <div class="form-grid" style="margin-top:10px;">
@@ -390,7 +434,12 @@
 
   <!-- 6b. File Organizer -->
   <section id="tab-files" class="tab-panel">
-    <div class="card">
+    <div class="fm-split">
+      <aside class="card fm-tree-pane">
+        <div class="fm-tree-head"><strong>项目目录树</strong><button class="btn sm" id="fm-tree-refresh" title="重新加载左侧目录树">↻</button></div>
+        <div id="fm-tree" class="fm-tree"></div>
+      </aside>
+      <div class="card fm-main-pane">
       <div class="controls-row">
         <select class="root-sel" id="fm-root"></select>
         <button class="btn sm" id="fm-up">↑ 上一级</button>
@@ -418,6 +467,7 @@
           <thead><tr><th style="width:32px;"></th><th style="width:30px;">★</th><th>名称 / 标签备注</th><th>类型</th><th>体积</th><th>修改时间</th><th>操作</th></tr></thead>
           <tbody id="fm-tbody"></tbody>
         </table>
+      </div>
       </div>
     </div>
   </section>
@@ -558,7 +608,7 @@
     </div>
 
     <div class="card mt">
-      <h3>Lab532-VisionResearchKit 模块路线图 (v0.7.0)</h3>
+      <h3>Lab532-VisionResearchKit 模块路线图 (v0.8.0)</h3>
       <table>
         <thead><tr><th>模块</th><th>状态</th><th>功能</th></tr></thead>
         <tbody>
@@ -680,6 +730,7 @@
     <div class="modal-foot">
       <span id="bm-info" class="muted mono" style="font-size:11.5px;"></span>
       <div style="display:flex;gap:8px;">
+        <button class="btn sm" id="bm-mkdir" title="在当前目录新建子文件夹">+ 新建文件夹</button>
         <button class="btn primary" id="bm-select-dir">选择当前目录</button>
         <button class="btn" id="bm-cancel">取消</button>
       </div>
@@ -778,9 +829,30 @@
   </div>
 </div>
 
+<!-- Vis Directory Hierarchy Tree Modal -->
+<div id="vis-tree-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="vt-title">
+  <div class="modal-box" style="width:min(780px,96vw);max-height:82vh;">
+    <div class="modal-head glass"><span id="vt-title">按项目层级选择结果目录</span><button class="btn sm" id="vt-close">关闭</button></div>
+    <div class="modal-bar">
+      <input type="search" id="vt-search" placeholder="搜索项目 / 实验 / 数据集 / iter..." style="flex:1;">
+      <button class="btn sm" id="vt-expand-all">全展开</button>
+      <button class="btn sm" id="vt-collapse-all">全折叠</button>
+    </div>
+    <div id="vt-body" class="modal-list" style="padding:8px 12px;"></div>
+    <div class="modal-foot">
+      <span id="vt-info" class="muted mono" style="font-size:var(--text-caption);"></span>
+      <div style="display:flex;gap:8px;">
+        <button class="btn sm" id="vt-browse-any">任意目录（含 data/）…</button>
+        <button class="btn sm" id="vt-cancel">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script src="/static/help_data.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/control_center.js"></script>
 <script src="/static/productivity.js"></script>
+<script src="/static/ux_tree.js"></script>
 </body>
 </html>

@@ -856,6 +856,35 @@ def action_queue_pause(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str,
     return 200, {"state": state.queue.set_paused(paused)}
 
 
+def action_lq_save(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    root_idx = _parse_root_idx(body.get("root_idx"), 0)
+    rel_dir = str(body.get("rel_dir") or "").strip()
+    target, err = state.resolve_safe(root_idx, rel_dir)
+    if target is None:
+        return 403, {"error": err}
+    if not target.is_dir():
+        return 404, {"error": "LQ directory not found"}
+    label = str(body.get("label") or target.name or "LQ").strip()
+    dataset_hint = str(body.get("dataset_hint") or "").strip()
+    ref_id = str(body.get("id") or "").strip() or None
+    refs = state.meta.save_lq_ref(
+        label=label,
+        root_idx=root_idx,
+        rel_dir=rel_dir.strip("/"),
+        dataset_hint=dataset_hint,
+        ref_id=ref_id,
+    )
+    return 200, {"lq_refs": refs}
+
+
+def action_lq_delete(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    ref_id = str(body.get("id") or "").strip()
+    if not ref_id:
+        return 400, {"error": "id is required"}
+    refs = state.meta.delete_lq_ref(ref_id)
+    return 200, {"lq_refs": refs}
+
+
 ACTION_ROUTES: Dict[str, Callable[[Any, Dict[str, Any]], Tuple[int, Dict[str, Any]]]] = {
     "/api/actions/qc": action_qc,
     "/api/actions/passport/create": action_passport_create,
@@ -889,4 +918,6 @@ ACTION_ROUTES: Dict[str, Callable[[Any, Dict[str, Any]], Tuple[int, Dict[str, An
     "/api/actions/queue/remove": action_queue_remove,
     "/api/actions/queue/move": action_queue_move,
     "/api/actions/queue/pause": action_queue_pause,
+    "/api/actions/lq/save": action_lq_save,
+    "/api/actions/lq/delete": action_lq_delete,
 }

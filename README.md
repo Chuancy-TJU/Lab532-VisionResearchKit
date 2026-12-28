@@ -45,7 +45,7 @@ Lab532-VisionResearchKit/
 
 ---
 
-## 可视化科研工作台与控制中心（`vrk dash` v0.7.0）
+## 可视化科研工作台与控制中心（`vrk dash` v0.8.0）
 
 单端口 `8765` 零依赖 Web 界面已同时覆盖 **实时监控 + 无人值守告警/排队 + 点选式科研工作台 + 资产整理与控制中心**（无需额外安装 Streamlit/Node，所有读写严格限制在已配置根目录内，元数据/通知/队列配置统一存放在 `~/.config/lab532-vrk/{workspace_meta,notify,queue}.json`，回收站按根目录存放在 `<root>/.vrk_trash/`，避免占用系统盘）：
 
@@ -130,6 +130,7 @@ vrk check-repo .
 | Phase 5 | `core/dash` 可视化科研工作台（`actions.py` + `static/{index.html,style.css,app.js}` + 后台任务 + 路径拾取器 + GPU 60s 空闲告警防抖） | **DONE** |
 | Phase 6 | `core/dash` 资产整理与控制中心（`workspace_ops.py` 统一元数据/分盘回收站/文件整理/HTML 伴随资源联动/实验详情/配置 Diff/磁盘瘦身/受保护 tmux 控制/A-B 离线导出） | **DONE** |
 | Phase 7 | `core/dash` 日常提效与值守版（GPU↔tmux↔实验联动/日志 Follow 高亮/多指标曲线+Best+Δ 基准+预设/钉钉及多通道 Webhook 值守/单机 GPU 自动排队器/残差热力图+像素探针+2D FFT/全局 `Ctrl+K` 快搜） | **DONE** |
+| Phase 8 | `core/dash` 项目层级树与 LQ 对比精修版（全局项目名与筛选/HTML 场景子页折叠/可折叠项目目录树/文件整理左树右表/可视化目录移动弹窗/A/B 层级树与专用 LQ 基准选择器+模糊配对/画布抓手平移+滚轮缩放+框选 ROI FFT/多图曲线悬停 Tooltip） | **DONE** |
 
 ---
 

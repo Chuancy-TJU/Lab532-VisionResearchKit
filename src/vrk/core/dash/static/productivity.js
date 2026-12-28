@@ -227,6 +227,36 @@
     }).join("");
   }
 
+  function renderMultiChartCardHtml(i, m, keys) {
+    const opts = keys.map((k) => `<option value="${esc(k)}" ${k === m ? "selected" : ""}>${esc(k)}</option>`).join("");
+    return `<div class="mini-chart-card"><div class="mini-chart-head"><select data-cm-idx="${i}">${opts}</select><span class="muted mono" style="font-size:var(--text-caption);">${lowerIsBetter(m) ? "↓ 越低越好" : "↑ 越高越好"}</span></div><div class="chart-wrap" style="padding:0;border:0;background:transparent;"><svg id="mini-svg-${i}" viewBox="0 0 640 260" style="width:100%;height:auto;display:block;"></svg><div id="mini-tip-${i}" class="chart-tooltip"></div></div><div id="mini-leg-${i}" class="legend" style="margin-top:4px;font-size:0.72rem;"></div></div>`;
+  }
+  function attachSvgHover(svgEl, tipEl, cd) {
+    if (!svgEl || !tipEl) return;
+    svgEl.onmousemove = (ev) => {
+      if (!cd) return;
+      const rect = svgEl.getBoundingClientRect();
+      const mx = ((ev.clientX - rect.left) / Math.max(rect.width, 1)) * cd.W;
+      if (mx < cd.pad.l || mx > cd.W - cd.pad.r) { tipEl.style.display = "none"; return; }
+      const xVal = cd.xMin + ((mx - cd.pad.l) / Math.max(cd.W - cd.pad.l - cd.pad.r, 1)) * (cd.xMax - cd.xMin);
+      const cl = svgEl.querySelector(".svg-cross-line");
+      if (cl) { cl.setAttribute("x1", mx); cl.setAttribute("x2", mx); cl.setAttribute("visibility", "visible"); }
+      tipEl.innerHTML = `<div style="font-weight:700;margin-bottom:2px;">iter ≈ ${Math.round(xVal).toLocaleString()}</div>` +
+        cd.traces.map((t) => {
+          let best = t.pts[0];
+          for (const p of t.pts) if (Math.abs(p.x - xVal) < Math.abs(best.x - xVal)) best = p;
+          return `<div style="color:${t.color};">${esc(t.name)}: ${esc(fmtNum(best.raw))}</div>`;
+        }).join("");
+      tipEl.style.display = "block";
+      tipEl.style.left = Math.min(rect.width - 210, Math.max(6, ev.clientX - rect.left + 12)) + "px";
+      tipEl.style.top = Math.max(6, ev.clientY - rect.top - 10) + "px";
+    };
+    svgEl.onmouseleave = () => {
+      tipEl.style.display = "none";
+      const cl = svgEl.querySelector(".svg-cross-line");
+      if (cl) cl.setAttribute("visibility", "hidden");
+    };
+  }
   function renderCurves() {
     syncBaselineOptions();
     renderPresetOptions();
@@ -245,7 +275,9 @@
       multiGrid.style.display = "none";
       const metric = $("curve-metric").value;
       const traces = buildTracesForMetric(metric, alpha, logY);
-      S().chartData = renderSvgChart($("curve-svg"), traces, logY, 900, 380);
+      const cd = renderSvgChart($("curve-svg"), traces, logY, 900, 380);
+      S().chartData = cd;
+      attachSvgHover($("curve-svg"), $("chart-tooltip"), cd);
       singleLeg.innerHTML = renderLegendHtml(traces, baseId);
       return;
     }
@@ -260,11 +292,7 @@
         P.curveSubMetrics[i] = keys[i] || keys[0] || "";
       }
     }
-    multiGrid.innerHTML = Array.from({ length: count }).map((_, i) => {
-      const m = P.curveSubMetrics[i];
-      const opts = keys.map((k) => `<option value="${esc(k)}" ${k === m ? "selected" : ""}>${esc(k)}</option>`).join("");
-      return `<div class="mini-chart-card"><div class="mini-chart-head"><select data-cm-idx="${i}">${opts}</select><span class="muted mono" style="font-size:var(--text-caption);">${lowerIsBetter(m) ? "↓ 越低越好" : "↑ 越高越好"}</span></div><svg id="mini-svg-${i}" viewBox="0 0 640 260" style="width:100%;height:auto;display:block;"></svg><div id="mini-leg-${i}" class="legend" style="margin-top:4px;font-size:0.72rem;"></div></div>`;
-    }).join("");
+    multiGrid.innerHTML = Array.from({ length: count }).map((_, i) => renderMultiChartCardHtml(i, P.curveSubMetrics[i], keys)).join("");
     multiGrid.querySelectorAll("[data-cm-idx]").forEach((sel) => sel.addEventListener("change", () => {
       P.curveSubMetrics[Number(sel.dataset.cmIdx)] = sel.value;
       renderCurves();
@@ -272,7 +300,8 @@
     for (let i = 0; i < count; i++) {
       const m = P.curveSubMetrics[i];
       const traces = buildTracesForMetric(m, alpha, logY);
-      renderSvgChart($(`mini-svg-${i}`), traces, logY, 640, 260);
+      const cd = renderSvgChart($(`mini-svg-${i}`), traces, logY, 640, 260);
+      attachSvgHover($(`mini-svg-${i}`), $(`mini-tip-${i}`), cd);
       $(`mini-leg-${i}`).innerHTML = renderLegendHtml(traces, baseId);
     }
   }
@@ -411,16 +440,17 @@
     }, 90);
   });
 
-  if ($("ab-fft-btn")) $("ab-fft-btn").addEventListener("click", async () => {
+  async function openFftForRoi(x, y, w, h) {
     const f = currentAbFiles();
     if (!f) { toast("请先配对加载 A/B 目录"); return; }
-    $("fft-title").textContent = `2D FFT 频谱对比 · ${f.name}`;
+    const isFull = x <= 0.001 && y <= 0.001 && w >= 0.999 && h >= 0.999;
+    $("fft-title").textContent = `${isFull ? "全图" : "局部 ROI"} 2D FFT 频谱对比 · ${f.name}`;
     $("fft-body").innerHTML = `<div class="empty"><span class="spinner"></span> 计算 2D FFT 频谱中…</div>`;
     $("fft-backdrop").classList.add("open");
     try {
-      const d = await apiGet(`/api/ab/fft?root_a=${f.root_a}&path_a=${encodeURIComponent(f.path_a)}&root_b=${f.root_b}&path_b=${encodeURIComponent(f.path_b)}&x=0&y=0&w=1&h=1&ev=${f.ev}`);
+      const d = await apiGet(`/api/ab/fft?root_a=${f.root_a}&path_a=${encodeURIComponent(f.path_a)}&root_b=${f.root_b}&path_b=${encodeURIComponent(f.path_b)}&x=${x.toFixed(4)}&y=${y.toFixed(4)}&w=${w.toFixed(4)}&h=${h.toFixed(4)}&ev=${f.ev}`);
       $("fft-body").innerHTML =
-        `<div class="status-banner">ROI <strong>${d.roi_px.w}×${d.roi_px.h}</strong> px · 高频能量 A=<code>${d.hf_energy_a}</code> · B=<code>${d.hf_energy_b}</code> · 比值 B/A=<code>${d.hf_ratio_b_over_a}</code></div>` +
+        `<div class="status-banner">ROI <strong>${d.roi_px.w}×${d.roi_px.h}</strong> px (起点 ${d.roi_px.x},${d.roi_px.y}) · 高频能量 A=<code>${d.hf_energy_a}</code> · B=<code>${d.hf_energy_b}</code> · 比值 B/A=<code>${d.hf_ratio_b_over_a}</code></div>` +
         `<div class="fft-grid">` +
         `<div class="fft-panel"><div class="mono" style="margin-bottom:4px;">A 频谱（共享色阶）</div><img src="${d.fft_a_b64}" alt="FFT A"></div>` +
         `<div class="fft-panel"><div class="mono" style="margin-bottom:4px;">B 频谱（共享色阶）</div><img src="${d.fft_b_b64}" alt="FFT B"></div>` +
@@ -429,7 +459,8 @@
     } catch (e) {
       $("fft-body").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`;
     }
-  });
+  }
+  if ($("ab-fft-btn")) $("ab-fft-btn").addEventListener("click", () => openFftForRoi(0, 0, 1, 1));
   if ($("fft-close")) $("fft-close").addEventListener("click", () => $("fft-backdrop").classList.remove("open"));
   if ($("fft-backdrop")) $("fft-backdrop").addEventListener("click", (ev) => { if (ev.target === $("fft-backdrop")) $("fft-backdrop").classList.remove("open"); });
 
@@ -713,9 +744,12 @@
     renderGpuProcs,
     renderLogLines,
     renderCurves,
+    openFftForRoi,
+    clearResidual: () => { if (P.abResidualOn) { P.abResidualOn = false; updateResidualOverlay(); } },
     onTab: (tab) => {
       if (tab === "queue") { syncQueueWaitTmux(); loadQueue(); }
       if (tab === "config") loadNotifyConfig();
+      if (window.VRK_UX?.onTab) window.VRK_UX.onTab(tab);
     },
     onOverview: (data) => {
       const qs = data.queue_summary || {};
@@ -723,6 +757,7 @@
       const cnt = (qs.queued || 0) + (qs.running || 0);
       if (badge) { badge.style.display = cnt ? "inline-flex" : "none"; badge.textContent = String(cnt); }
       syncQueueWaitTmux();
+      if (window.VRK_UX?.onOverview) window.VRK_UX.onOverview(data);
     },
   };
 })();

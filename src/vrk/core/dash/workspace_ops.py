@@ -94,6 +94,7 @@ class WorkspaceMetaStore:
         self.path = pathlib.Path(meta_path) if meta_path is not None else DEFAULT_META_PATH
         self._lock = threading.Lock()
         self._entries: Dict[str, Dict[str, Any]] = {}
+        self._lq_refs: List[Dict[str, Any]] = []
         self._load_unlocked()
 
     def _norm_key(self, target: pathlib.Path | str) -> str:
@@ -102,17 +103,32 @@ class WorkspaceMetaStore:
     def _load_unlocked(self) -> None:
         if not self.path.is_file():
             self._entries = {}
+            self._lq_refs = []
             return
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             self._entries = {}
+            self._lq_refs = []
             return
         entries = data.get("entries", data) if isinstance(data, dict) else {}
         if isinstance(entries, dict):
             self._entries = {str(k): self._clean_entry(v) for k, v in entries.items() if isinstance(v, dict)}
         else:
             self._entries = {}
+        raw_lq = data.get("lq_refs", []) if isinstance(data, dict) else []
+        self._lq_refs = [
+            {
+                "id": str(r.get("id") or uuid.uuid4().hex[:8]),
+                "label": str(r.get("label") or "").strip()[:80],
+                "root_idx": int(r.get("root_idx", 0)),
+                "rel_dir": str(r.get("rel_dir") or "").strip("/"),
+                "dataset_hint": str(r.get("dataset_hint") or "").strip()[:80],
+                "updated_at": r.get("updated_at"),
+            }
+            for r in raw_lq
+            if isinstance(r, dict) and r.get("rel_dir") is not None
+        ]
 
     def _clean_entry(self, raw: Dict[str, Any]) -> Dict[str, Any]:
         cat = str(raw.get("category") or "").strip().lower()
@@ -138,10 +154,60 @@ class WorkspaceMetaStore:
 
     def _save_unlocked(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"version": 1, "entries": self._entries}
+        payload = {"version": 1, "entries": self._entries, "lq_refs": self._lq_refs}
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         os.replace(tmp, self.path)
+
+    def list_lq_refs(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self._lq_refs]
+
+    def save_lq_ref(
+        self,
+        label: str,
+        root_idx: int,
+        rel_dir: str,
+        dataset_hint: str = "",
+        ref_id: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        clean_dir = str(rel_dir or "").strip("/")
+        clean_label = str(label or pathlib.PurePosixPath(clean_dir).name or "LQ").strip()[:80]
+        clean_hint = str(dataset_hint or "").strip()[:80]
+        with self._lock:
+            found = None
+            for r in self._lq_refs:
+                if (ref_id and r["id"] == ref_id) or (r["root_idx"] == int(root_idx) and r["rel_dir"] == clean_dir):
+                    found = r
+                    break
+            if found is not None:
+                found["label"] = clean_label
+                found["root_idx"] = int(root_idx)
+                found["rel_dir"] = clean_dir
+                found["dataset_hint"] = clean_hint
+                found["updated_at"] = time.time()
+            else:
+                self._lq_refs.append(
+                    {
+                        "id": uuid.uuid4().hex[:8],
+                        "label": clean_label,
+                        "root_idx": int(root_idx),
+                        "rel_dir": clean_dir,
+                        "dataset_hint": clean_hint,
+                        "updated_at": time.time(),
+                    }
+                )
+            self._save_unlocked()
+            return [dict(r) for r in self._lq_refs]
+
+    def delete_lq_ref(self, ref_id: str) -> List[Dict[str, Any]]:
+        rid = str(ref_id or "").strip()
+        with self._lock:
+            before = len(self._lq_refs)
+            self._lq_refs = [r for r in self._lq_refs if r["id"] != rid]
+            if len(self._lq_refs) != before:
+                self._save_unlocked()
+            return [dict(r) for r in self._lq_refs]
 
     def get(self, target: pathlib.Path | str) -> Dict[str, Any]:
         key = self._norm_key(target)

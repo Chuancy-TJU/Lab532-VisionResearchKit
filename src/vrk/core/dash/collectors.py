@@ -532,6 +532,37 @@ def discover_html_files(roots: Sequence[str], max_depth: int = 6, force: bool = 
                     }
                 )
     items.sort(key=lambda x: -x["mtime"])
+    # Fold sibling scene HTML pages underneath a directory's index.html
+    by_dir: Dict[Tuple[int, str], List[Dict[str, Any]]] = {}
+    for it in items:
+        parent = pathlib.PurePosixPath(it["rel_path"]).parent.as_posix()
+        by_dir.setdefault((int(it["root_idx"]), parent), []).append(it)
+    for (_r_idx, _parent), group in by_dir.items():
+        idx_item = next((x for x in group if x["name"].lower() == "index.html"), None)
+        if idx_item is not None and len(group) > 1:
+            children = [
+                {
+                    "name": x["name"],
+                    "title": x["title"],
+                    "rel_path": x["rel_path"],
+                    "url": x["url"],
+                    "size_kb": x["size_kb"],
+                    "mtime": x["mtime"],
+                }
+                for x in sorted(group, key=lambda c: c["name"].lower())
+                if x is not idx_item
+            ]
+            idx_item["is_scene_child"] = False
+            idx_item["scene_children"] = children
+            for x in group:
+                if x is not idx_item:
+                    x["is_scene_child"] = True
+                    x["parent_index"] = idx_item["rel_path"]
+                    x["scene_children"] = []
+        else:
+            for x in group:
+                x["is_scene_child"] = False
+                x["scene_children"] = []
     _HTML_CACHE[key] = (now, items)
     return items
 
@@ -577,6 +608,17 @@ def discover_vis_dirs(roots: Sequence[str], max_depth: int = 7, force: bool = Fa
     return dirs
 
 
+_PAIR_SUFFIX_RE = re.compile(
+    r"(?:_iter\d+|_\d{4,7}|_(?:pred|out|output|sr|lq|gt|input|denoised|demoired|restored|hdr|rec|clean|noisy|raw))+$",
+    re.IGNORECASE,
+)
+
+
+def _normalize_pair_stem(stem: str) -> str:
+    norm = _PAIR_SUFFIX_RE.sub("", stem.strip())
+    return (norm or stem.strip()).lower()
+
+
 def pair_vis_dirs(
     dir_a: pathlib.Path,
     dir_b: pathlib.Path,
@@ -585,7 +627,10 @@ def pair_vis_dirs(
     root_b: int,
     rel_b: str,
 ) -> Dict[str, Any]:
-    """Match previewable files (RGB/RAW/Event/NPZ/NPY/DNG/H5) between two directories."""
+    """Match previewable files (RGB/RAW/Event/NPZ/NPY/DNG/H5) between two directories.
+
+    Matching priority: exact filename -> exact stem -> normalized stem -> unique underscore prefix.
+    """
     from urllib.parse import quote
 
     files_a = sorted(f for f in dir_a.iterdir() if f.is_file() and f.suffix.lower() in _PREVIEWABLE_EXTS)
@@ -596,33 +641,85 @@ def pair_vis_dirs(
         map_b_stem.setdefault(f.stem, f)
 
     def _url(r_idx: int, rel_dir: str, fname: str) -> Tuple[str, bool]:
-        rel_file = f"{rel_dir.strip('/')}/{fname}"
+        cleaned_dir = rel_dir.strip("/")
+        rel_file = f"{cleaned_dir}/{fname}" if cleaned_dir else fname
         is_modal = pathlib.Path(fname).suffix.lower() in _MODAL_EXTS
         if is_modal:
             return f"/api/preview?root={r_idx}&path={quote(rel_file, safe='/')}&modality=auto", True
         return f"/files/{r_idx}/{quote(rel_file, safe='/')}", False
 
-    pairs: List[Dict[str, Any]] = []
+    matched: Dict[str, pathlib.Path] = {}
     used_b = set()
-    unmatched_a = 0
+    unmatched_list_a: List[pathlib.Path] = []
+
+    # Stage 1 & 2: exact filename and exact stem
     for fa in files_a:
         fb = map_b_name.get(fa.name)
         if fb is None:
             cand = map_b_stem.get(fa.stem)
             if cand is not None and cand.name not in used_b:
                 fb = cand
-        if fb is not None:
+        if fb is not None and fb.name not in used_b:
+            matched[fa.name] = fb
             used_b.add(fb.name)
+        else:
+            unmatched_list_a.append(fa)
+
+    # Stage 3a: normalized stem (strips _iter200000, _200000, _pred, _lq, _gt, ...)
+    still_unmatched_a: List[pathlib.Path] = []
+    norm_b: Dict[str, List[pathlib.Path]] = {}
+    for fb in files_b:
+        if fb.name not in used_b:
+            norm_b.setdefault(_normalize_pair_stem(fb.stem), []).append(fb)
+    for fa in unmatched_list_a:
+        key = _normalize_pair_stem(fa.stem)
+        cands = [x for x in norm_b.get(key, []) if x.name not in used_b]
+        if len(cands) == 1:
+            matched[fa.name] = cands[0]
+            used_b.add(cands[0].name)
+        else:
+            still_unmatched_a.append(fa)
+
+    # Stage 3b: unique underscore prefix (e.g. `imgA_ExpV4.png` <-> `imgA.png`)
+    rem_b = [fb for fb in files_b if fb.name not in used_b]
+    for fa in still_unmatched_a:
+        sa = fa.stem.lower()
+        cands = []
+        for fb in rem_b:
+            if fb.name in used_b:
+                continue
+            sb = fb.stem.lower()
+            if (sa.startswith(sb + "_") or sb.startswith(sa + "_")) and min(len(sa), len(sb)) >= 2:
+                cands.append(fb)
+        if len(cands) == 1:
+            # Ensure no other unmatched A file also uniquely competes for this B file
+            fb_cand = cands[0]
+            sb = fb_cand.stem.lower()
+            competitors = [
+                other for other in still_unmatched_a
+                if other.name != fa.name and other.name not in matched
+                and (other.stem.lower().startswith(sb + "_") or sb.startswith(other.stem.lower() + "_"))
+            ]
+            if not competitors:
+                matched[fa.name] = fb_cand
+                used_b.add(fb_cand.name)
+
+    pairs: List[Dict[str, Any]] = []
+    unmatched_a = 0
+    for fa in files_a:
+        fb = matched.get(fa.name)
+        if fb is not None:
             url_a, mod_a = _url(root_a, rel_a, fa.name)
             url_b, mod_b = _url(root_b, rel_b, fb.name)
             pairs.append(
                 {
-                    "name": fa.stem,
+                    "name": _normalize_pair_stem(fa.stem) if fa.stem != fb.stem else fa.stem,
                     "file_a": fa.name,
                     "file_b": fb.name,
                     "url_a": url_a,
                     "url_b": url_b,
                     "is_modal": bool(mod_a or mod_b),
+                    "fuzzy": fa.stem != fb.stem,
                 }
             )
         else:

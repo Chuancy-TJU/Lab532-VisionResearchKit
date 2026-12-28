@@ -26,6 +26,7 @@ window.VRK_HELP_DOCS = [
       { name: "外观: 自动 / 深色 / 浅色", kind: "按钮", meaning: "循环切换界面主题。默认「自动」跟随操作系统浅色/深色设置。" },
       { name: "? 本页说明", kind: "按钮", meaning: "打开右侧滑出帮助抽屉，直接显示当前所在页面的用途、步骤与每个按钮的含义。" },
       { name: "CLI 复制条", kind: "控件", meaning: "每个动作执行后会显示对应的终端命令行，点击「复制」即可用于批处理、复现或写进实验记录。" },
+      { name: "全局项目筛选器", kind: "下拉框", meaning: "顶栏显示项目真实名称（如 R0 · project_a），切换后总览实验、训练曲线、HTML 列表与 A/B 树仅显示该项目。" },
       { name: "快捷键 Ctrl/Cmd+K / ? / Esc", kind: "快捷键", meaning: "Ctrl/Cmd+K 打开全局快搜面板；在非输入框状态下按 ? 打开/关闭本页帮助；按 Esc 关闭弹窗或抽屉。" }
     ],
     tips: [
@@ -94,6 +95,8 @@ window.VRK_HELP_DOCS = [
     ],
     controls: [
       { name: "筛选标题或路径", kind: "输入框", meaning: "实时过滤表格内容（忽略大小写）。" },
+      { name: "仅看入口页（折叠场景子页）", kind: "开关", meaning: "默认勾选，将同目录存在 index.html 的场景子页（如 001.html、002.html）折叠在入口页下方，点「展开 N 个场景子页」可随时查看。" },
+      { name: "项目层级树 / 全展开 / 全折叠", kind: "控件", meaning: "按监控根目录与子目录层级折叠展示 HTML，记忆展开状态。" },
       { name: "重新扫描", kind: "按钮", meaning: "跳过 15 秒目录缓存，立即全量重扫所有监控根目录下的 .html 文件。" },
       { name: "打开", kind: "按钮", meaning: "通过本地服务在新标签页打开该 HTML 文件及其相对资源。" }
     ],
@@ -122,7 +125,11 @@ window.VRK_HELP_DOCS = [
       { name: "EV 滑块", kind: "滑块", meaning: "曝光补偿（-3.0 至 +3.0 EV，每档 2 倍亮度），用于看清暗部噪声或 RAW/HDR 细节；仅对 /api/preview 实时渲染生效。" },
       { name: "模式: 拉杆", kind: "按钮", meaning: "在「拉杆分屏」和「整图闪切」两种查看模式间切换。" },
       { name: "闪切 (Space)", kind: "按钮/快捷键", meaning: "切换为闪切模式并在 A/B 图像间原地翻转，适合用肉眼捕捉极细微伪影变化。" },
-      { name: "残差热力图 / ×Gain", kind: "按钮", meaning: "切换为 |A - B| × Gain 的 Inferno 热力图模式，直观定位细微差异集中区域。" },
+      { name: "树形选择 A / B", kind: "按钮", meaning: "打开按「项目 → 实验 → 数据集 → iter（倒序）」组织的层级树弹窗，告别百字长路径下拉框。" },
+      { name: "选择 LQ 文件夹 / A vs LQ / 收藏 B 为 LQ", kind: "按钮", meaning: "专为「预测输出 vs 网络输入(LQ)」对比设计：支持任意目录浏览（含 data/）并收藏为常用 LQ 预设（存于 workspace_meta.json），自动模糊匹配如 001_200000.png ↔ 001.png / 001_lq.png。" },
+      { name: "抓手平移 / Ctrl+滚轮 / 重置视图", kind: "控件", meaning: "放大（1×–6×）后可点「抓手平移」或按住 Shift 拖动查看边角细节。" },
+      { name: "框选 ROI FFT / 全图 FFT", kind: "按钮", meaning: "开启「框选 ROI FFT」后在图像上拖拽矩形即可仅针对局部区域计算 2D FFT 频谱与高频能量比。" },
+      { name: "残差热力图 / ×Gain", kind: "按钮", meaning: "切换为 |A - B| × Gain 的 Inferno 热力图模式；切回拉杆/闪切或按 Space 会自动关闭热力图避免遮挡。" },
       { name: "像素探针", kind: "按钮", meaning: "开启后鼠标悬停图像即可实时显示精确 (x, y)、RGB/RAW 数值与差值。" },
       { name: "2D FFT 频谱", kind: "按钮", meaning: "计算当前图像 A/B 与差异的 2D FFT 频谱（共享色阶）与高频能量比值，用于诊断摩尔纹残余和网格伪影。" },
       { name: "1× / 2× / 3×", kind: "按钮", meaning: "循环切换放大倍率。" },

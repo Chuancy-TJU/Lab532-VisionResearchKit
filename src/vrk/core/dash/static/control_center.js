@@ -9,13 +9,15 @@
  */
 (() => {
   const cc = {
-    expFilter: "all",
+    expFilter: localStorage.getItem("vrk_exp_filter") || "all",
     expTag: "",
     expSearch: "",
-    expGroup: false,
+    expGroup: localStorage.getItem("vrk_exp_group") !== "0",
+    expPinRunning: localStorage.getItem("vrk_exp_pin_run") !== "0",
     expSelected: new Set(),
     htmlFilter: "all",
-    htmlGroup: true,
+    htmlGroup: localStorage.getItem("vrk_html_group") !== "0",
+    htmlFoldScenes: localStorage.getItem("vrk_html_fold") !== "0",
     htmlSelected: new Set(),
     fmRoot: 0,
     fmPath: "",
@@ -226,7 +228,10 @@
       const cfgBlocks = (d.configs || []).length
         ? d.configs.map((c, i) => `<details ${i === 0 ? "open" : ""} style="margin-bottom:8px;"><summary class="mono" style="cursor:pointer;font-weight:600;">${esc(c.rel_path)}${c.truncated ? " (前 64KB)" : ""}</summary><pre class="log-box cfg-tab-pre" style="margin-top:6px;">${esc(c.content)}</pre></details>`).join("")
         : `<div class="muted">未发现 *.yml / *.yaml / *.json 配置文件</div>`;
-      const visBtns = (d.vis_subdirs || []).slice(0, 8).map((v) => `<button class="btn sm" data-exp-vis="${v.root_idx}::${esc(v.rel_dir)}">看图: ${esc(v.name)}</button>`).join(" ");
+      const visBtns = (d.vis_subdirs || []).slice(0, 8).map((v) =>
+        `<button class="btn sm" data-exp-vis="${v.root_idx}::${esc(v.rel_dir)}">看图: ${esc(v.name)}</button>` +
+        `<button class="btn sm ok" data-exp-lq="${v.root_idx}::${esc(v.rel_dir)}" title="将此结果目录放入 A 侧，与常用/自选 LQ 输入目录对比">vs LQ</button>`
+      ).join(" ");
       const diskHtml = [
         ["总计", d.disk.total_mb], ["models", d.disk.models_mb],
         ["training_states", d.disk.training_states_mb], ["visualization", d.disk.visualization_mb], ["其它", d.disk.other_mb],
@@ -289,7 +294,13 @@
         $("exp-backdrop").classList.remove("open");
         if (window.VRK_SWITCH_TAB) window.VRK_SWITCH_TAB("ab");
         if ($("ab-dir-a")) $("ab-dir-a").value = b.dataset.expVis;
+        if (window.VRK_UX?.syncAbChips) window.VRK_UX.syncAbChips();
         toast("已切换到 A/B 快看");
+      }));
+      $("expd-body").querySelectorAll("[data-exp-lq]").forEach((b) => b.addEventListener("click", () => {
+        $("exp-backdrop").classList.remove("open");
+        const [r, p] = b.dataset.expLq.split("::");
+        if (window.VRK_UX?.openAbVsLq) window.VRK_UX.openAbVsLq(Number(r), p);
       }));
     } catch (e) { $("expd-body").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
   }
@@ -309,6 +320,7 @@
     }
     const q = cc.expSearch.trim().toLowerCase();
     const filtered = exps.filter((e) => {
+      if (window.VRK_UX?.passesGlobalRoot && !window.VRK_UX.passesGlobalRoot(e.root_idx || 0)) return false;
       const m = e.meta || {};
       if (cc.expFilter === "running" && e.status !== "running") return false;
       if (cc.expFilter === "completed" && e.status !== "completed") return false;
@@ -353,7 +365,21 @@
       );
     };
 
-    if (cc.expGroup) {
+    if (cc.expGroup && window.VRK_UX?.buildPathTree) {
+      const runningPinned = cc.expPinRunning ? filtered.filter((e) => e.status === "running") : [];
+      const rest = cc.expPinRunning ? filtered.filter((e) => e.status !== "running") : filtered;
+      let html = "";
+      if (runningPinned.length) {
+        html += `<tr class="group-row"><td colspan="9">⚡ 运行中置顶 (${runningPinned.length})</td></tr>` + runningPinned.map(renderRow).join("");
+      }
+      const tree = window.VRK_UX.buildPathTree(rest, (e) => e.root_idx || 0, (e) => dirOf(e.rel_dir) === "/" ? "" : dirOf(e.rel_dir));
+      html += window.VRK_UX.renderTreeRows(tree, "exp", 9, (e) => renderRow(e)).join("");
+      tbody.innerHTML = html;
+      tbody.querySelectorAll("[data-tree-toggle]").forEach((tr) => tr.addEventListener("click", () => {
+        window.VRK_UX.toggleCollapsed(tr.dataset.treeToggle);
+        renderExperimentsEnhanced(data);
+      }));
+    } else if (cc.expGroup) {
       const groups = new Map();
       filtered.forEach((e) => { const g = dirOf(e.rel_dir); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(e); });
       tbody.innerHTML = Array.from(groups.entries()).map(([g, items]) => `<tr class="group-row"><td colspan="9">📁 ${esc(g)} (${items.length})</td></tr>` + items.map(renderRow).join("")).join("");
@@ -379,14 +405,30 @@
     tbody.querySelectorAll("[data-curve]").forEach((b) => b.addEventListener("click", () => window.VRK_OPEN_CURVE && window.VRK_OPEN_CURVE(b.dataset.curve)));
   }
 
-  document.querySelectorAll("#exp-filter-pills .filter-pill").forEach((b) => b.addEventListener("click", () => {
-    cc.expFilter = b.dataset.ef;
-    document.querySelectorAll("#exp-filter-pills .filter-pill").forEach((x) => x.classList.toggle("active", x === b));
-    if (window.VRK_STATE?.overview) renderExperimentsEnhanced(window.VRK_STATE.overview);
-  }));
+  document.querySelectorAll("#exp-filter-pills .filter-pill").forEach((b) => {
+    b.classList.toggle("active", b.dataset.ef === cc.expFilter);
+    b.addEventListener("click", () => {
+      cc.expFilter = b.dataset.ef;
+      localStorage.setItem("vrk_exp_filter", cc.expFilter);
+      document.querySelectorAll("#exp-filter-pills .filter-pill").forEach((x) => x.classList.toggle("active", x === b));
+      if (window.VRK_STATE?.overview) renderExperimentsEnhanced(window.VRK_STATE.overview);
+    });
+  });
   $("exp-tag-filter").addEventListener("change", () => { cc.expTag = $("exp-tag-filter").value; if (window.VRK_STATE?.overview) renderExperimentsEnhanced(window.VRK_STATE.overview); });
   $("exp-search").addEventListener("input", () => { cc.expSearch = $("exp-search").value; if (window.VRK_STATE?.overview) renderExperimentsEnhanced(window.VRK_STATE.overview); });
-  $("exp-group-toggle").addEventListener("change", () => { cc.expGroup = $("exp-group-toggle").checked; if (window.VRK_STATE?.overview) renderExperimentsEnhanced(window.VRK_STATE.overview); });
+  $("exp-group-toggle").checked = cc.expGroup;
+  $("exp-group-toggle").addEventListener("change", () => { cc.expGroup = $("exp-group-toggle").checked; localStorage.setItem("vrk_exp_group", cc.expGroup ? "1" : "0"); if (window.VRK_STATE?.overview) renderExperimentsEnhanced(window.VRK_STATE.overview); });
+  if ($("exp-pin-running")) {
+    $("exp-pin-running").checked = cc.expPinRunning;
+    $("exp-pin-running").addEventListener("change", () => { cc.expPinRunning = $("exp-pin-running").checked; localStorage.setItem("vrk_exp_pin_run", cc.expPinRunning ? "1" : "0"); if (window.VRK_STATE?.overview) renderExperimentsEnhanced(window.VRK_STATE.overview); });
+  }
+  if ($("btn-exp-expand-all")) $("btn-exp-expand-all").addEventListener("click", () => { if (window.VRK_UX) { window.VRK_UX.expandPrefix("exp:"); if (window.VRK_STATE?.overview) renderExperimentsEnhanced(window.VRK_STATE.overview); } });
+  if ($("btn-exp-collapse-all")) $("btn-exp-collapse-all").addEventListener("click", () => {
+    if (!window.VRK_UX || !window.VRK_STATE?.overview) return;
+    const tree = window.VRK_UX.buildPathTree(window.VRK_STATE.overview.experiments || [], (e) => e.root_idx || 0, (e) => dirOf(e.rel_dir) === "/" ? "" : dirOf(e.rel_dir));
+    window.VRK_UX.collapseKeys(window.VRK_UX.collectAllBranchKeys(tree, "exp"));
+    renderExperimentsEnhanced(window.VRK_STATE.overview);
+  });
 
   // ---------- Tmux Controls ----------
   $("btn-tmux-int").addEventListener("click", async () => {
@@ -408,6 +450,8 @@
   function renderHtmlEnhanced(items) {
     const q = ($("html-search").value || "").trim().toLowerCase();
     const list = (items || []).filter((it) => {
+      if (window.VRK_UX?.passesGlobalRoot && !window.VRK_UX.passesGlobalRoot(it.root_idx || 0)) return false;
+      if (cc.htmlFoldScenes && !q && it.is_scene_child) return false;
       const m = it.meta || {};
       if (cc.htmlFilter === "starred" && !m.starred) return false;
       if (cc.htmlFilter === "archived" && m.category !== "archived") return false;
@@ -418,7 +462,8 @@
       }
       return true;
     });
-    $("html-count").textContent = `${list.length} / ${(items || []).length} 个 HTML`;
+    const foldedCnt = (items || []).filter((it) => it.is_scene_child).length;
+    $("html-count").textContent = `${list.length} / ${(items || []).length} 个 HTML` + (cc.htmlFoldScenes && foldedCnt ? `（已折叠 ${foldedCnt} 个场景子页）` : "");
     const bar = $("html-batch-bar");
     bar.style.display = cc.htmlSelected.size ? "flex" : "none";
     $("html-sel-info").textContent = `已选 ${cc.htmlSelected.size} 项`;
@@ -429,25 +474,49 @@
       const k = keyOf(it), m = it.meta || {};
       const dim = (m.category === "deprecated" || m.category === "archived") ? "row-dimmed" : "";
       const title = m.alias ? `<strong>${esc(m.alias)}</strong> <span class="muted" style="font-size:var(--text-caption);">(${esc(it.title)})</span>` : `<strong>${esc(it.title)}</strong>`;
-      return (
+      const children = it.scene_children || [];
+      const isExp = window.VRK_UX?.expandedScenes?.has(k);
+      const sceneToggle = (cc.htmlFoldScenes && children.length)
+        ? `<div><button class="scene-toggle-btn" data-sc-tog="${esc(k)}">${isExp ? "▾ 收起" : "▸ 展开"} ${children.length} 个场景子页</button></div>`
+        : "";
+      let mainRow = (
         `<tr class="${dim}">` +
         `<td><input type="checkbox" data-hsel="${esc(k)}" ${cc.htmlSelected.has(k) ? "checked" : ""}></td>` +
         `<td><button class="star-btn ${m.starred ? "on" : ""}" data-hstar="${esc(k)}">${m.starred ? "★" : "☆"}</button></td>` +
-        `<td><div>${title}</div>${renderMetaChips(m)}</td>` +
+        `<td><div>${title}</div>${renderMetaChips(m)}${sceneToggle}</td>` +
         `<td class="mono muted" style="font-size:var(--text-caption);">${esc(it.rel_path)}</td>` +
         `<td class="mono">${it.size_kb >= 1024 ? (it.size_kb / 1024).toFixed(2) + " MB" : it.size_kb.toFixed(1) + " KB"}</td>` +
         `<td class="mono">${esc(fmtTime(it.mtime))}</td>` +
         `<td style="white-space:nowrap;"><a class="btn primary sm" href="${esc(it.url)}" target="_blank" rel="noopener">打开</a> <button class="btn sm" data-hmeta="${esc(k)}">标注</button> <button class="btn sm" data-hren="${esc(k)}">重命名</button> <button class="btn sm danger" data-hdel="${esc(k)}">删除</button></td>` +
         `</tr>`
       );
+      if (cc.htmlFoldScenes && isExp && children.length) {
+        mainRow += children.map((c) =>
+          `<tr class="scene-child-row"><td></td><td></td><td style="padding-left:28px;">↳ ${esc(c.title || c.name)}</td><td class="mono muted">${esc(c.rel_path)}</td><td class="mono">${c.size_kb.toFixed(1)} KB</td><td class="mono">${esc(fmtTime(c.mtime))}</td><td><a class="btn sm" href="${esc(c.url)}" target="_blank" rel="noopener">打开子页</a></td></tr>`
+        ).join("");
+      }
+      return mainRow;
     };
-    if (cc.htmlGroup) {
+    if (cc.htmlGroup && window.VRK_UX?.buildPathTree) {
+      const tree = window.VRK_UX.buildPathTree(list, (it) => it.root_idx || 0, (it) => dirOf(it.rel_path) === "/" ? "" : dirOf(it.rel_path));
+      tbody.innerHTML = window.VRK_UX.renderTreeRows(tree, "html", 7, (it) => rowHtml(it)).join("");
+      tbody.querySelectorAll("[data-tree-toggle]").forEach((tr) => tr.addEventListener("click", () => {
+        window.VRK_UX.toggleCollapsed(tr.dataset.treeToggle);
+        renderHtmlEnhanced(items);
+      }));
+    } else if (cc.htmlGroup) {
       const groups = new Map();
       list.forEach((it) => { const g = dirOf(it.rel_path); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(it); });
       tbody.innerHTML = Array.from(groups.entries()).map(([g, grp]) => `<tr class="group-row"><td colspan="7">📁 ${esc(g)} (${grp.length})</td></tr>` + grp.map(rowHtml).join("")).join("");
     } else {
       tbody.innerHTML = list.map(rowHtml).join("");
     }
+    tbody.querySelectorAll("[data-sc-tog]").forEach((b) => b.addEventListener("click", () => {
+      const k = b.dataset.scTog;
+      if (window.VRK_UX.expandedScenes.has(k)) window.VRK_UX.expandedScenes.delete(k);
+      else window.VRK_UX.expandedScenes.add(k);
+      renderHtmlEnhanced(items);
+    }));
     const byKey = new Map(list.map((it) => [keyOf(it), it]));
     tbody.querySelectorAll("[data-hsel]").forEach((cb) => cb.addEventListener("change", () => {
       if (cb.checked) cc.htmlSelected.add(cb.dataset.hsel); else cc.htmlSelected.delete(cb.dataset.hsel);
@@ -480,18 +549,34 @@
     document.querySelectorAll("#html-filter-pills .filter-pill").forEach((x) => x.classList.toggle("active", x === b));
     renderHtmlEnhanced(window.VRK_STATE?.htmlItems || []);
   }));
-  $("html-group-toggle").addEventListener("change", () => { cc.htmlGroup = $("html-group-toggle").checked; renderHtmlEnhanced(window.VRK_STATE?.htmlItems || []); });
+  $("html-group-toggle").checked = cc.htmlGroup;
+  $("html-group-toggle").addEventListener("change", () => { cc.htmlGroup = $("html-group-toggle").checked; localStorage.setItem("vrk_html_group", cc.htmlGroup ? "1" : "0"); renderHtmlEnhanced(window.VRK_STATE?.htmlItems || []); });
+  if ($("html-fold-scenes")) {
+    $("html-fold-scenes").checked = cc.htmlFoldScenes;
+    $("html-fold-scenes").addEventListener("change", () => { cc.htmlFoldScenes = $("html-fold-scenes").checked; localStorage.setItem("vrk_html_fold", cc.htmlFoldScenes ? "1" : "0"); renderHtmlEnhanced(window.VRK_STATE?.htmlItems || []); });
+  }
+  if ($("btn-html-expand-all")) $("btn-html-expand-all").addEventListener("click", () => { if (window.VRK_UX) { window.VRK_UX.expandPrefix("html:"); renderHtmlEnhanced(window.VRK_STATE?.htmlItems || []); } });
+  if ($("btn-html-collapse-all")) $("btn-html-collapse-all").addEventListener("click", () => {
+    if (!window.VRK_UX) return;
+    const tree = window.VRK_UX.buildPathTree(window.VRK_STATE?.htmlItems || [], (it) => it.root_idx || 0, (it) => dirOf(it.rel_path) === "/" ? "" : dirOf(it.rel_path));
+    window.VRK_UX.collapseKeys(window.VRK_UX.collectAllBranchKeys(tree, "html"));
+    renderHtmlEnhanced(window.VRK_STATE?.htmlItems || []);
+  });
   $("btn-html-batch-clear").addEventListener("click", () => { cc.htmlSelected.clear(); renderHtmlEnhanced(window.VRK_STATE?.htmlItems || []); });
-  $("btn-html-batch-move").addEventListener("click", async () => {
+  $("btn-html-batch-move").addEventListener("click", () => {
     const items = Array.from(cc.htmlSelected).map((k) => { const [r, p] = k.split("::"); return { root_idx: Number(r), rel_path: p }; });
     if (!items.length) return;
-    const dst = prompt("输入目标归档目录（相对 R" + items[0].root_idx + "，不存在会自动创建）：", "outputs/archive");
-    if (!dst) return;
-    try {
-      const res = await apiPost("/api/actions/fs/move", { items, dst_root_idx: items[0].root_idx, dst_dir: dst.trim() });
-      toast(`已移动 ${res.moved_count} 项` + (res.errors?.length ? `，失败 ${res.errors.length}` : ""));
-      cc.htmlSelected.clear(); window.VRK_LOAD_HTML(true);
-    } catch (e) { toast("移动失败: " + e.message); }
+    window.VRK_PICK_DIR({
+      title: `选择或新建归档目录（移动 ${items.length} 个 HTML 及 *_assets）`,
+      rootIdx: items[0].root_idx,
+      onPick: async (dstRoot, dstDir) => {
+        try {
+          const res = await apiPost("/api/actions/fs/move", { items, dst_root_idx: dstRoot, dst_dir: dstDir });
+          toast(`已移动 ${res.moved_count} 项` + (res.errors?.length ? `，失败 ${res.errors.length}` : ""));
+          cc.htmlSelected.clear(); window.VRK_LOAD_HTML(true);
+        } catch (e) { toast("移动失败: " + e.message); }
+      },
+    });
   });
   $("btn-html-batch-trash").addEventListener("click", async () => {
     const items = Array.from(cc.htmlSelected).map((k) => { const [r, p] = k.split("::"); return { root_idx: Number(r), rel_path: p }; });
@@ -626,15 +711,22 @@
     try { await apiPost("/api/actions/fs/mkdir", { root_idx: cc.fmRoot, parent_path: cc.fmPath, name: nm.trim() }); toast("已创建文件夹"); loadFilesDir(); }
     catch (e) { toast("创建失败: " + e.message); }
   });
-  $("fm-batch-move").addEventListener("click", async () => {
+  $("fm-batch-move").addEventListener("click", () => {
     const items = Array.from(cc.fmSelected).map((p) => ({ root_idx: cc.fmRoot, rel_path: p }));
-    const dst = prompt("输入目标文件夹路径（相对当前根目录，不存在会自动创建）：", "archive");
-    if (!dst) return;
-    try {
-      const r = await apiPost("/api/actions/fs/move", { items, dst_root_idx: cc.fmRoot, dst_dir: dst.trim() });
-      toast(`已移动 ${r.moved_count} 项` + (r.errors?.length ? `，失败 ${r.errors.length}` : ""));
-      loadFilesDir();
-    } catch (e) { toast("移动失败: " + e.message); }
+    if (!items.length) return;
+    window.VRK_PICK_DIR({
+      title: `选择或新建目标文件夹（移动 ${items.length} 项）`,
+      rootIdx: cc.fmRoot,
+      relPath: cc.fmPath,
+      onPick: async (dstRoot, dstDir) => {
+        try {
+          const r = await apiPost("/api/actions/fs/move", { items, dst_root_idx: dstRoot, dst_dir: dstDir });
+          toast(`已移动 ${r.moved_count} 项` + (r.errors?.length ? `，失败 ${r.errors.length}` : ""));
+          loadFilesDir();
+          if (window.VRK_UX?.loadFmTree) window.VRK_UX.loadFmTree(true);
+        } catch (e) { toast("移动失败: " + e.message); }
+      },
+    });
   });
   $("fm-batch-trash").addEventListener("click", async () => {
     const items = Array.from(cc.fmSelected).map((p) => ({ root_idx: cc.fmRoot, rel_path: p }));
@@ -665,6 +757,8 @@
     renderExperiments: renderExperimentsEnhanced,
     renderHtml: renderHtmlEnhanced,
     loadFilesDir,
+    getFmPath: () => cc.fmPath,
+    setFmPath: (p) => { cc.fmPath = p || ""; loadFilesDir(); },
     setActiveTmux: (name) => {
       cc.activeTmux = name;
       const locked = name === "vrk-dash";

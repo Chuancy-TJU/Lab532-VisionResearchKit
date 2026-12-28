@@ -209,16 +209,26 @@
     });
   });
 
-  function populateRootSelects(roots) {
-    const opts = roots.map((r, i) => `<option value="${i}" title="${esc(r)}">R${i}</option>`).join("");
+  function populateRootSelects(roots, rootNames) {
+    const names = Array.isArray(rootNames) && rootNames.length === roots.length
+      ? rootNames
+      : roots.map((r) => String(r).split("/").filter(Boolean).pop() || r);
+    const opts = roots.map((r, i) => `<option value="${i}" title="${esc(r)}">R${i} · ${esc(names[i])}</option>`).join("");
     document.querySelectorAll("select.root-sel").forEach((sel) => {
       const prev = sel.value; sel.innerHTML = opts;
-      sel.title = "选择监控根目录编号（详见「配置与安全」中的 R0/R1 映射）";
+      sel.title = "选择监控根目录（项目名）";
       if (prev && Number(prev) < roots.length) sel.value = prev;
     });
     const bmRoot = $("bm-root");
     if (bmRoot) {
-      bmRoot.innerHTML = roots.map((r, i) => `<option value="${i}">R${i}: ${esc(r)}</option>`).join("");
+      bmRoot.innerHTML = roots.map((r, i) => `<option value="${i}">R${i} · ${esc(names[i])} (${esc(r)})</option>`).join("");
+    }
+    const gSel = $("global-root-filter");
+    if (gSel) {
+      const saved = localStorage.getItem("vrk_global_root") || "all";
+      gSel.innerHTML = `<option value="all">全部项目 (${roots.length})</option>` +
+        roots.map((r, i) => `<option value="${i}" title="${esc(r)}">R${i} · ${esc(names[i])}</option>`).join("");
+      gSel.value = (saved !== "all" && Number(saved) < roots.length) ? saved : "all";
     }
   }
 
@@ -238,7 +248,7 @@
   async function loadOverview() {
     try {
       const data = await apiGet("/api/overview");
-      state.overview = data; renderOverview(data); populateRootSelects(data.roots || []);
+      state.overview = data; populateRootSelects(data.roots || [], data.root_names); renderOverview(data);
       if (!state.selectedRuns.size) {
         const defs = data.experiments.filter((e) => e.status === "running").slice(0, 2);
         (defs.length ? defs : data.experiments.slice(0, 1)).forEach((e) => state.selectedRuns.add(e.id));
@@ -315,6 +325,10 @@
 
   // Curves
   function renderCurveRunPicker(exps) {
+    if (window.VRK_UX && window.VRK_UX.renderCurveRunPicker) {
+      window.VRK_UX.renderCurveRunPicker(exps);
+      return;
+    }
     const list = $("curve-run-list");
     list.innerHTML = exps.map((e) => `<label class="run-opt"><input type="checkbox" value="${esc(e.id)}" ${state.selectedRuns.has(e.id)?"checked":""}><div><div style="font-weight:600;word-break:break-all;">${esc(e.name)}</div><div class="muted mono" style="font-size:11px;">${esc(e.status)} · ${e.iter!=null?e.iter.toLocaleString():"?"} it</div></div></label>`).join("");
     list.querySelectorAll("input[type=checkbox]").forEach((cb) => cb.addEventListener("change", () => { cb.checked ? state.selectedRuns.add(cb.value) : state.selectedRuns.delete(cb.value); fetchSelectedMetrics(); }));
@@ -391,9 +405,18 @@
     const baseList = (window.VRK_CC && window.VRK_CC.filterVisDirs) ? window.VRK_CC.filterVisDirs(state.visDirs) : state.visDirs;
     const f=baseList.filter((d)=>!q||d.rel_dir.toLowerCase().includes(q));
     const opts=f.map((d)=>`<option value="${d.root_idx}::${esc(d.rel_dir)}">[${d.image_count}${d.has_modal_files?" · RAW/EVT":""}] ${esc(d.rel_dir)}</option>`).join("");
-    const pa=$("ab-dir-a").value, pb=$("ab-dir-b").value; $("ab-dir-a").innerHTML=opts; $("ab-dir-b").innerHTML=opts;
-    if (pa && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pa)) $("ab-dir-a").value=pa;
-    if (pb && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pb)) $("ab-dir-b").value=pb; else if (f.length>1) $("ab-dir-b").selectedIndex=1;
+    const pa=$("ab-dir-a").value, pb=$("ab-dir-b").value;
+    const keepExtra = (sel, prev) => {
+      if (prev && !Array.from(sel.options).some((o) => o.value === prev)) {
+        const [r, p] = prev.split("::");
+        sel.insertAdjacentHTML("beforeend", `<option value="${esc(prev)}">[目录] R${esc(r)}: ${esc(p)}</option>`);
+      }
+      if (prev) sel.value = prev;
+    };
+    $("ab-dir-a").innerHTML=opts; $("ab-dir-b").innerHTML=opts;
+    if (pa && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pa)) $("ab-dir-a").value=pa; else if (pa) keepExtra($("ab-dir-a"), pa);
+    if (pb && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pb)) $("ab-dir-b").value=pb; else if (pb) keepExtra($("ab-dir-b"), pb); else if (f.length>1) $("ab-dir-b").selectedIndex=1;
+    if (window.VRK_UX && window.VRK_UX.syncAbChips) window.VRK_UX.syncAbChips();
   }
   $("ab-filter").addEventListener("input", renderVisDirOptions); $("btn-vis-refresh").addEventListener("click", () => loadVisDirs(true));
   $("btn-ab-to-qc").addEventListener("click", () => {
@@ -424,7 +447,10 @@
     $("ab-img-a").src = withEv(p.url_a); $("ab-img-b").src = withEv(p.url_b); applyAbView();
   }
   function applyAbView() {
-    const zoom=state.abZooms[state.abZoomIdx]; $("ab-viewport").style.transform=`scale(${zoom})`; $("ab-zoom-btn").textContent=`${zoom}×`;
+    const zoom=state.abZooms[state.abZoomIdx];
+    const tx = state.abPanX || 0, ty = state.abPanY || 0;
+    $("ab-viewport").style.transform=`translate(${tx}px, ${ty}px) scale(${zoom})`;
+    $("ab-zoom-btn").textContent=`${zoom}×`;
     if (state.abMode==="slider") {
       $("ab-layer-a").style.clipPath=`inset(0 ${100-state.abSplit}% 0 0)`; $("ab-divider").style.display="block"; $("ab-divider").style.left=`${state.abSplit}%`;
       $("ab-slider").value=String(state.abSplit); $("ab-mode-btn").textContent="模式: 拉杆"; $("ab-tag-a").style.opacity="1"; $("ab-tag-b").style.opacity="1";
@@ -433,16 +459,18 @@
       $("ab-mode-btn").textContent=state.abShowA?"模式: 闪切 (A)":"模式: 闪切 (B)"; $("ab-tag-a").style.opacity=state.abShowA?"1":"0.2"; $("ab-tag-b").style.opacity=state.abShowA?"0.2":"1";
     }
   }
+  state.abZooms = [1, 2, 3, 4, 6];
+  state.abPanX = 0; state.abPanY = 0;
   $("btn-ab-load").addEventListener("click", loadAbPairs);
   $("ab-scene").addEventListener("change", () => { state.abIndex=parseInt($("ab-scene").value,10)||0; renderAbScene(); });
   $("ab-prev").addEventListener("click", () => { if(!state.abPairs.length) return; state.abIndex=(state.abIndex-1+state.abPairs.length)%state.abPairs.length; renderAbScene(); });
   $("ab-next").addEventListener("click", () => { if(!state.abPairs.length) return; state.abIndex=(state.abIndex+1)%state.abPairs.length; renderAbScene(); });
   $("ab-ev").addEventListener("input", () => { state.abEv=parseFloat($("ab-ev").value); $("ab-ev-val").textContent=state.abEv.toFixed(1); });
   $("ab-ev").addEventListener("change", renderAbScene);
-  $("ab-slider").addEventListener("input", () => { state.abMode="slider"; state.abSplit=parseFloat($("ab-slider").value); applyAbView(); });
-  $("ab-mode-btn").addEventListener("click", () => { state.abMode=state.abMode==="slider"?"blink":"slider"; applyAbView(); });
-  $("ab-blink-btn").addEventListener("click", () => { state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); });
-  $("ab-zoom-btn").addEventListener("click", () => { state.abZoomIdx=(state.abZoomIdx+1)%state.abZooms.length; applyAbView(); });
+  $("ab-slider").addEventListener("input", () => { if(window.VRK_PROD?.clearResidual) window.VRK_PROD.clearResidual(); state.abMode="slider"; state.abSplit=parseFloat($("ab-slider").value); applyAbView(); });
+  $("ab-mode-btn").addEventListener("click", () => { if(window.VRK_PROD?.clearResidual) window.VRK_PROD.clearResidual(); state.abMode=state.abMode==="slider"?"blink":"slider"; applyAbView(); });
+  $("ab-blink-btn").addEventListener("click", () => { if(window.VRK_PROD?.clearResidual) window.VRK_PROD.clearResidual(); state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); });
+  $("ab-zoom-btn").addEventListener("click", () => { state.abZoomIdx=(state.abZoomIdx+1)%state.abZooms.length; if(state.abZooms[state.abZoomIdx]===1){ state.abPanX=0; state.abPanY=0; } applyAbView(); });
   $("ab-pixel").addEventListener("change", () => $("ab-viewport").classList.toggle("pixelated", $("ab-pixel").checked));
   let abDragging = false;
   const abViewport = $("ab-viewport");
@@ -453,6 +481,7 @@
   };
   abViewport.addEventListener("dragstart", (ev) => ev.preventDefault());
   abViewport.addEventListener("pointerdown", (ev) => {
+    if (window.VRK_UX && window.VRK_UX.handleAbPointerDown && window.VRK_UX.handleAbPointerDown(ev)) return;
     ev.preventDefault();
     if (state.abMode === "blink") { state.abShowA = !state.abShowA; applyAbView(); return; }
     abDragging = true;
@@ -460,11 +489,15 @@
     updateAbSplitFromEvent(ev);
   });
   abViewport.addEventListener("pointermove", (ev) => {
+    if (window.VRK_UX && window.VRK_UX.handleAbPointerMove && window.VRK_UX.handleAbPointerMove(ev)) return;
     if (!abDragging || state.abMode !== "slider") return;
     updateAbSplitFromEvent(ev);
   });
-  ["pointerup", "pointercancel"].forEach((evt) => abViewport.addEventListener(evt, () => { abDragging = false; }));
-  document.addEventListener("keydown", (ev) => { if(state.activeTab!=="ab"||["INPUT","SELECT","TEXTAREA"].includes(ev.target.tagName)) return; if(ev.code==="Space"){ ev.preventDefault(); state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); } if(ev.code==="ArrowLeft") $("ab-prev").click(); if(ev.code==="ArrowRight") $("ab-next").click(); });
+  ["pointerup", "pointercancel"].forEach((evt) => abViewport.addEventListener(evt, (ev) => {
+    abDragging = false;
+    if (window.VRK_UX && window.VRK_UX.handleAbPointerUp) window.VRK_UX.handleAbPointerUp(ev);
+  }));
+  document.addEventListener("keydown", (ev) => { if(state.activeTab!=="ab"||["INPUT","SELECT","TEXTAREA"].includes(ev.target.tagName)) return; if(ev.code==="Space"){ ev.preventDefault(); if(window.VRK_PROD?.clearResidual) window.VRK_PROD.clearResidual(); state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); } if(ev.code==="ArrowLeft") $("ab-prev").click(); if(ev.code==="ArrowRight") $("ab-next").click(); });
 
   // Shared Directory / File Picker Modal
   async function loadPickerDir() {
@@ -495,10 +528,38 @@
   }
   function applyPickerSelection(relPath) {
     const p = state.picker;
-    if (p.rootInputId && $(p.rootInputId)) $(p.rootInputId).value = String(p.rootIdx);
-    if (p.targetInputId && $(p.targetInputId)) $(p.targetInputId).value = relPath;
+    if (typeof p.onPick === "function") {
+      p.onPick(p.rootIdx, relPath);
+    } else {
+      if (p.rootInputId && $(p.rootInputId)) $(p.rootInputId).value = String(p.rootIdx);
+      if (p.targetInputId && $(p.targetInputId)) $(p.targetInputId).value = relPath;
+    }
     $("browse-modal").classList.remove("open");
   }
+  window.VRK_PICK_DIR = (opts) => {
+    const o = opts || {};
+    const rIdx = Number(o.rootIdx || 0);
+    state.picker = {
+      rootInputId: null, targetInputId: null, kind: "dir", exts: "",
+      rootIdx: rIdx, relPath: String(o.relPath || ""), parentPath: "", entries: [],
+      onPick: o.onPick,
+    };
+    $("bm-root").value = String(rIdx);
+    $("bm-title").textContent = o.title || "选择目录";
+    $("bm-select-dir").style.display = "inline-flex";
+    $("bm-filter").value = "";
+    $("browse-modal").classList.add("open");
+    loadPickerDir();
+  };
+  if ($("bm-mkdir")) $("bm-mkdir").addEventListener("click", async () => {
+    const nm = prompt("在当前目录下新建文件夹名称：");
+    if (!nm || !nm.trim()) return;
+    try {
+      await apiPost("/api/actions/fs/mkdir", { root_idx: state.picker.rootIdx, parent_path: state.picker.relPath, name: nm.trim() });
+      toast("已创建文件夹");
+      loadPickerDir();
+    } catch (e) { toast("创建失败: " + e.message); }
+  });
   document.querySelectorAll("[data-pick-input]").forEach((btn) => btn.addEventListener("click", () => {
     const rootInputId = btn.dataset.pickRoot;
     const targetInputId = btn.dataset.pickInput;
@@ -821,8 +882,11 @@
   window.VRK_RENDER_VIS_DIRS = renderVisDirOptions;
   window.VRK_OPEN_LOG_TAIL = openLogTail;
   window.VRK_OPEN_TMUX_PANE = openTmuxPane;
+  window.VRK_LOAD_AB_PAIRS = loadAbPairs;
+  window.VRK_APPLY_AB_VIEW = applyAbView;
+  window.VRK_LOAD_VIS_DIRS = loadVisDirs;
   window.VRK_OPEN_CURVE = (id) => { state.selectedRuns.add(id); switchTab("curves"); renderCurveRunPicker(state.overview.experiments); fetchSelectedMetrics(); };
-  window.VRK_HOOKS = { COLORS, apiGet, apiPost, toast, esc, fmtNum, fmtTime, emaSmooth, fetchSelectedMetrics, renderCurves, renderCurveRunPicker, loadOverview };
+  window.VRK_HOOKS = { COLORS, apiGet, apiPost, toast, esc, fmtNum, fmtTime, emaSmooth, fetchSelectedMetrics, renderCurves, renderCurveRunPicker, loadOverview, renderHtmlTable, renderVisDirOptions };
 
   loadOverview();
   loadPlugins();
