@@ -567,7 +567,6 @@ a:hover { text-decoration: underline; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--grid-gap); }
 .grid-disks { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .grid-gpus { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
-.grid-lenses { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
 @media (max-width: 1020px) { .grid-2 { grid-template-columns: 1fr; } }
 
 .card {
@@ -781,8 +780,6 @@ select { max-width: 420px; }
 .metric-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .metric-chip { background: var(--fill-2); border-radius: var(--radius-md); padding: 9px 13px; font-family: var(--mono); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
 .metric-chip strong { display: block; font-size: 1rem; color: var(--label); margin: 2px 0; }
-.lens-card { background: var(--fill-2); border-radius: var(--radius-md); padding: 12px 14px; font-size: var(--text-subhead); box-shadow: inset 3px 0 0 var(--accent); }
-.lens-card strong { display: block; margin-bottom: 4px; color: var(--label); }
 .fig-preview { background: #ffffff; border-radius: var(--radius-md); padding: 12px; text-align: center; max-height: 420px; overflow: auto; box-shadow: var(--card-shadow); }
 .fig-preview img { max-width: 100%; max-height: 380px; }
 .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }

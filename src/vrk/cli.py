@@ -12,7 +12,7 @@ from .config import DEFAULT_CONFIG_PATH, KitConfig, load_config, save_config
 from .registry import REGISTRY, check_optional_deps
 
 ROADMAP = [
-    ("dash", "DONE", "Unified dashboard + visual workbench (QC, passport, ledger, paper, debate, check-repo, GPU debounce)"),
+    ("dash", "DONE", "Unified dashboard + visual workbench (QC, passport, ledger, paper, check-repo, GPU debounce)"),
     ("viz", "DONE", "Zero-cv2 / zero-CDN interactive inspector (Slider, Blink, Multi-Grid, Probe, PNG export)"),
     ("modalities", "DONE", "Unified adapters for RGB/HDR, RAW (+minimal ISP), Event, and Video"),
     ("tasks", "DONE", "6 built-in plugins: denoising, super_res, demoire, hdr, raw_compress, video_restore"),
@@ -23,7 +23,6 @@ ROADMAP = [
     ("check-repo", "DONE", "Sharing-hygiene scanner (personal paths, hardcoded IPs, secrets, large files)"),
     ("paper", "DONE", "tex_lint + JSON table verifier, paperfig SVG/Draw.io + lint, slide_kit, bench_card"),
     ("hw", "DONE", "PyTorch model Params/MACs/latency/VRAM profiler (CLI)"),
-    ("debate", "DONE", "Assumption-ledger 2-round circuit breaker & paradigm-break brief"),
 ]
 
 
@@ -474,48 +473,6 @@ def _cmd_hw(args: argparse.Namespace) -> int:
     return 1
 
 
-def _cmd_debate(args: argparse.Namespace) -> int:
-    from .core.debate import init_debate, load_debate, record_round, render_decision_brief, save_debate
-
-    if args.debate_cmd == "init":
-        sess = init_debate(
-            args.topic,
-            assumptions=args.assumption,
-            max_rounds=args.max_rounds,
-            out_path=args.output,
-        )
-        print(f"Initialized debate session: {args.output} (max_rounds={sess.max_rounds}, assumptions={len(sess.assumptions)})")
-        return 0
-
-    if args.debate_cmd == "add-round":
-        sess = load_debate(args.session_path)
-        rnd = record_round(
-            sess,
-            role=args.role,
-            position=args.position,
-            objections=args.objection,
-            new_hypotheses=args.hypothesis,
-            suggested_experiment=args.experiment or "",
-        )
-        save_debate(sess, args.session_path)
-        status = f"TRIPPED ({sess.breaker_reason})" if sess.circuit_breaker_tripped else "OPEN"
-        print(f"Recorded round {rnd.round_num}/{sess.max_rounds} — breaker: {status}")
-        return 0
-
-    if args.debate_cmd == "brief":
-        sess = load_debate(args.session_path)
-        md = render_decision_brief(sess)
-        if args.output:
-            out = pathlib.Path(args.output)
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(md, encoding="utf-8")
-            print(f"Wrote decision brief to {out}")
-        else:
-            print(md)
-        return 0
-    return 1
-
-
 def _cmd_roadmap(_args: argparse.Namespace) -> int:
     print(f"Lab532-VisionResearchKit v{__version__} roadmap:\n")
     for mod, state, desc in ROADMAP:
@@ -726,29 +683,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_hpr.add_argument("--runs", type=int, default=5)
     p_hpr.add_argument("--json", action="store_true")
     p_hpr.set_defaults(func=_cmd_hw)
-
-    p_deb = sub.add_parser("debate", help="Structured assumption-ledger debate with 2-round circuit breaker")
-    deb_sub = p_deb.add_subparsers(dest="debate_cmd", required=True)
-    p_di = deb_sub.add_parser("init", help="Initialize a debate session JSON")
-    p_di.add_argument("topic")
-    p_di.add_argument("-o", "--output", required=True)
-    p_di.add_argument("--assumption", action="append", default=[])
-    p_di.add_argument("--max-rounds", type=int, default=2)
-    p_di.set_defaults(func=_cmd_debate)
-
-    p_dr = deb_sub.add_parser("add-round", help="Record a debate round (enforces 2-round / low-gain breaker)")
-    p_dr.add_argument("session_path")
-    p_dr.add_argument("--role", required=True)
-    p_dr.add_argument("--position", required=True)
-    p_dr.add_argument("--objection", action="append", default=[])
-    p_dr.add_argument("--hypothesis", action="append", default=[])
-    p_dr.add_argument("--experiment", default="")
-    p_dr.set_defaults(func=_cmd_debate)
-
-    p_db = deb_sub.add_parser("brief", help="Render Markdown decision brief with paradigm-break lenses")
-    p_db.add_argument("session_path")
-    p_db.add_argument("-o", "--output", default=None)
-    p_db.set_defaults(func=_cmd_debate)
 
     p_road = sub.add_parser("roadmap", help="Show toolkit roadmap")
     p_road.set_defaults(func=_cmd_roadmap)

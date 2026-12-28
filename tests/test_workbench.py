@@ -132,7 +132,7 @@ class TestWorkbenchServer(unittest.TestCase):
         code, _ = _get_json(self.base + "/api/browse?root=0&path=../../etc")
         self.assertEqual(code, 403)
 
-    def test_passport_ledger_paper_hw_debate_and_check_repo(self) -> None:
+    def test_passport_ledger_paper_and_check_repo(self) -> None:
         # Passport create + verify
         code, pp_a = _post_json(self.base + "/api/actions/passport/create", {
             "root_idx": 0, "dataset_dir": "datasets/ds_a", "modality": "raw", "bayer": "RGGB", "lsc": "true",
@@ -188,32 +188,6 @@ class TestWorkbenchServer(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(len(bn["cards"]), 2)
         self.assertIn("32.1000", bn["markdown"])
-
-        # Debate init + 2 rounds + 3rd round blocked with 409
-        code, db = _post_json(self.base + "/api/actions/debate/init", {
-            "root_idx": 0, "session_path": "outputs/debate.json",
-            "topic": "RAW vs RGB", "assumptions": "RAW is linear",
-        })
-        self.assertEqual(code, 200)
-        code, db1 = _post_json(self.base + "/api/actions/debate/add_round", {
-            "root_idx": 0, "session_path": "outputs/debate.json",
-            "role": "Advocate", "position": "Use RAW", "hypotheses": "CFA stem",
-        })
-        self.assertEqual(code, 200)
-        self.assertFalse(db1["session"]["circuit_breaker_tripped"])
-        code, db2 = _post_json(self.base + "/api/actions/debate/add_round", {
-            "root_idx": 0, "session_path": "outputs/debate.json",
-            "role": "Skeptic", "position": "Use RGB", "hypotheses": "WB normalization",
-        })
-        self.assertEqual(code, 200)
-        self.assertTrue(db2["session"]["circuit_breaker_tripped"])
-        code, db3 = _post_json(self.base + "/api/actions/debate/add_round", {
-            "root_idx": 0, "session_path": "outputs/debate.json",
-            "role": "Advocate", "position": "Blocked round 3",
-        })
-        self.assertEqual(code, 409)
-        self.assertEqual(len(db3["paradigm_breaks"]), 5)
-        self.assertIn("CIRCUIT BREAKER", db3["brief_md"])
 
         # check-repo
         code, chk = _post_json(self.base + "/api/actions/check_repo", {"root_idx": 0, "path": "clean_repo"})

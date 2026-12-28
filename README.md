@@ -32,7 +32,7 @@ pip install -e ".[pdf,torch]"       # pymupdf (PDF页数检查) + torch (模型P
 ```text
 Lab532-VisionResearchKit/
 ├── src/vrk/
-│   ├── core/            # 【复用层】100% 任务/模态无关（dash / viz / qc / passport / paper / hw / debate / repo_check）
+│   ├── core/            # 【复用层】100% 任务/模态无关（dash / viz / qc / passport / paper / hw / repo_check）
 │   ├── modalities/      # 【模态层】rgb / raw (+极简可控 ISP) / event / video 统一 IO、预览与物理体检
 │   ├── tasks/           # 【任务层】TaskPlugin 接口契约 + 后续内置任务插件
 │   ├── registry.py      # 统一插件注册中心与可选依赖探测
@@ -51,7 +51,7 @@ Lab532-VisionResearchKit/
 
 | 形式 | 覆盖功能 |
 | :--- | :--- |
-| **网页点选（GUI）** | 磁盘/GPU（含 60s 空闲防抖）/tmux/曲线/HTML 聚合/多模态 A-B（支持一键带入 QC）；通用目录文件拾取器；动态质检（异步后台任务 + 一键打开检视网页）；血缘护照生成与口径校验；实验账本增删查与 MD 复制；LaTeX 机审、框图体检预览、离线 16:9 幻灯片生成、BenchCard 对比；2 轮熔断结构化辩论与破局透镜；`check-repo` 安全扫描 |
+| **网页点选（GUI）** | 磁盘/GPU（含 60s 空闲防抖）/tmux/曲线/HTML 聚合/多模态 A-B（支持一键带入 QC）；通用目录文件拾取器；动态质检（异步后台任务 + 一键打开检视网页）；血缘护照生成与口径校验；实验账本增删查与 MD 复制；LaTeX 机审、框图体检预览、离线 16:9 幻灯片生成、BenchCard 对比；`check-repo` 安全扫描 |
 | **保留终端（CLI）** | `vrk hw profile --factory pkg:fn`（动态执行用户模型代码与指定 GPU）、`vrk new task\|modality\|state`（AI 扩展脚手架）、`vrk passport pack`（大文件发布打包）、`vrk config init` / 启动训练 |
 
 ## 常用命令速查
@@ -104,12 +104,7 @@ vrk paper bench compare card_a.json card_b.json -o bench_table.md
 # 11. 可选 PyTorch 模型效率 Profiling（Params / MACs / 延迟 / 显存峰值）
 vrk hw profile --factory mypkg.models:build_net --input-shape 1 3 256 256 --device cpu
 
-# 12. 假设账本 + 硬 2 轮熔断结构化辩论（防循环怪圈）
-vrk debate init "Raw vs sRGB pretraining" -o debate.json --assumption "RAW linear domain reduces aliasing"
-vrk debate add-round debate.json --role Advocate --position "Keep RAW input" --hypothesis "Add CFA-aware conv"
-vrk debate brief debate.json -o decision_brief.md
-
-# 13. 提交/分享前防泄密自检（拦截个人绝对路径、硬编码 IP、密钥、大文件）
+# 12. 提交/分享前防泄密自检（拦截个人绝对路径、硬编码 IP、密钥、大文件）
 vrk check-repo .
 ```
 
@@ -131,7 +126,7 @@ vrk check-repo .
 | Phase 1 | `core/dash` v0.1（GPU/tmux/磁盘/曲线/HTML 聚合/A-B） | **DONE** |
 | Phase 2 | 更名 `Lab532-VisionResearchKit` + 四层架构 + `core/viz`（零 cv2 + 网格/探针/快照）+ `modalities/`（RGB/RAW/Event/Video）+ `vrk dash` v0.2（日志去重 + 在线 EV 预览）+ `new` / `check-repo` / `AGENTS.md` | **DONE** |
 | Phase 3 | `core/qc`（动态 Worst-K 异常挖掘）+ `core/passport`（血缘护照/账本/打包）+ 6 个内置任务插件（`denoising` / `super_res` / `demoire` / `hdr` / `raw_compress` / `video_restore`） | **DONE** |
-| Phase 4 | `core/paper`（tex_lint / paperfig SVG+Draw.io / slide_kit / bench_card）+ `core/hw`（PyTorch Profiling）+ `core/debate`（2 轮熔断结构化辩论） | **DONE** |
+| Phase 4 | `core/paper`（tex_lint / paperfig SVG+Draw.io / slide_kit / bench_card）+ `core/hw`（PyTorch Profiling） | **DONE** |
 | Phase 5 | `core/dash` 可视化科研工作台（`actions.py` + `static/{index.html,style.css,app.js}` + 后台任务 + 路径拾取器 + GPU 60s 空闲告警防抖） | **DONE** |
 
 ---

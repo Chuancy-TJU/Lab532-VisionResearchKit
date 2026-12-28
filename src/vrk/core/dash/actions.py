@@ -1,9 +1,8 @@
 """Safe, stdlib-only workbench action handlers & background jobs for `vrk dash`.
 
 All filesystem inputs and outputs are strictly confined to `state.roots` via
-`state.resolve_safe()`. Heavy/optional modules (`qc`, `passport`, `paper`, `hw`,
-`debate`, `repo_check`) are lazy-imported inside individual action functions so
-bare Python stays clean.
+`state.resolve_safe()`. Heavy/optional modules (`qc`, `passport`, `paper`, `repo_check`)
+are lazy-imported inside individual action functions so bare Python stays clean.
 """
 from __future__ import annotations
 
@@ -615,104 +614,6 @@ def action_paper_bench_compare(state: Any, body: Dict[str, Any]) -> Tuple[int, D
     return 200, {"cards": [c.to_dict() for c in cards], "markdown": md, "cli_cmd": cmd}
 
 
-def _debate_payload(session: Any, session_path: pathlib.Path, cli_cmd: str) -> Dict[str, Any]:
-    from ..debate import generate_paradigm_breaks, render_decision_brief
-
-    return {
-        "exists": True,
-        "session_path": str(session_path),
-        "session": session.to_dict(),
-        "paradigm_breaks": generate_paradigm_breaks(session),
-        "brief_md": render_decision_brief(session),
-        "cli_cmd": cli_cmd,
-    }
-
-
-def action_debate_load(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-    root_idx = _parse_root_idx(body.get("root_idx"), 0)
-    rel_path = str(body.get("session_path") or f"{_DEFAULT_OUTPUT_BASE}/debate.json").strip()
-    target, err = resolve_safe_output(state, root_idx, rel_path)
-    if target is None:
-        return 403, {"error": err}
-    cli_cmd = f"vrk debate brief {shlex.quote(str(target))}"
-    if not target.is_file():
-        return 200, {"exists": False, "session_path": rel_path, "cli_cmd": cli_cmd}
-    from ..debate import load_debate
-
-    sess = load_debate(target)
-    return 200, _debate_payload(sess, target, cli_cmd)
-
-
-def action_debate_init(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-    root_idx = _parse_root_idx(body.get("root_idx"), 0)
-    rel_path = str(body.get("session_path") or f"{_DEFAULT_OUTPUT_BASE}/debate.json").strip()
-    target, err = resolve_safe_output(state, root_idx, rel_path)
-    if target is None:
-        return 403, {"error": err}
-    topic = str(body.get("topic") or "").strip()
-    if not topic:
-        return 400, {"error": "topic is required"}
-    raw_assump = body.get("assumptions") or []
-    if isinstance(raw_assump, str):
-        assumptions = [ln.strip() for ln in raw_assump.splitlines() if ln.strip()]
-    else:
-        assumptions = [str(a).strip() for a in raw_assump if str(a).strip()]
-    max_rounds = int(body.get("max_rounds") or 2)
-
-    from ..debate import init_debate
-
-    sess = init_debate(topic, assumptions=assumptions, max_rounds=max_rounds, out_path=target)
-    cmd = ["vrk", "debate", "init", shlex.quote(topic), "-o", shlex.quote(str(target))]
-    for a in assumptions:
-        cmd += ["--assumption", shlex.quote(a)]
-    return 200, _debate_payload(sess, target, " ".join(cmd))
-
-
-def action_debate_add_round(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-    root_idx = _parse_root_idx(body.get("root_idx"), 0)
-    rel_path = str(body.get("session_path") or f"{_DEFAULT_OUTPUT_BASE}/debate.json").strip()
-    target, err = resolve_safe_output(state, root_idx, rel_path)
-    if target is None:
-        return 403, {"error": err}
-    if not target.is_file():
-        return 404, {"error": "debate session not found; initialize it first"}
-
-    role = str(body.get("role") or "Reviewer").strip() or "Reviewer"
-    position = str(body.get("position") or "").strip()
-    if not position:
-        return 400, {"error": "position is required"}
-
-    def _to_list(val: Any) -> List[str]:
-        if isinstance(val, str):
-            return [ln.strip() for ln in val.splitlines() if ln.strip()]
-        return [str(x).strip() for x in (val or []) if str(x).strip()]
-
-    objections = _to_list(body.get("objections"))
-    hypotheses = _to_list(body.get("hypotheses"))
-    experiment = str(body.get("experiment") or "").strip()
-
-    from ..debate import load_debate, record_round, save_debate
-
-    sess = load_debate(target)
-    cmd = ["vrk", "debate", "add-round", shlex.quote(str(target)), "--role", shlex.quote(role), "--position", shlex.quote(position)]
-    try:
-        record_round(
-            sess,
-            role=role,
-            position=position,
-            objections=objections,
-            new_hypotheses=hypotheses,
-            suggested_experiment=experiment,
-        )
-    except ValueError as exc:
-        payload = _debate_payload(sess, target, " ".join(cmd))
-        payload["error"] = str(exc)
-        return 409, payload
-
-    save_debate(sess, target)
-    return 200, _debate_payload(sess, target, " ".join(cmd))
-
-
 def action_check_repo(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
     root_idx = _parse_root_idx(body.get("root_idx"), 0)
     rel_path = str(body.get("path") or "").strip()
@@ -740,8 +641,5 @@ ACTION_ROUTES: Dict[str, Callable[[Any, Dict[str, Any]], Tuple[int, Dict[str, An
     "/api/actions/paper/figlint": action_paper_figlint,
     "/api/actions/paper/slides": action_paper_slides,
     "/api/actions/paper/bench_compare": action_paper_bench_compare,
-    "/api/actions/debate/load": action_debate_load,
-    "/api/actions/debate/init": action_debate_init,
-    "/api/actions/debate/add_round": action_debate_add_round,
     "/api/actions/check_repo": action_check_repo,
 }

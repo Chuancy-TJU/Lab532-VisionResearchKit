@@ -53,10 +53,6 @@
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>
           <span>论文工作台</span>
         </button>
-        <button class="tab-btn" data-tab="debate">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-5 4V7a2 2 0 0 1 2-2z"/><path d="M18 9h2a2 2 0 0 1 2 2v8l-4-3h-5a2 2 0 0 1-2-2v-1"/></svg>
-          <span>结构化辩论</span>
-        </button>
         <button class="tab-btn" data-tab="config">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.4 8.2-8 9-4.6-.8-8-4-8-9V7l8-4z"/></svg>
           <span>配置与安全</span>
@@ -340,40 +336,7 @@
     </div>
   </section>
 
-  <!-- 8. Structured Debate (2-round circuit breaker) -->
-  <section id="tab-debate" class="tab-panel">
-    <div class="card">
-      <h3>假设账本 + 硬 2 轮熔断结构化辩论</h3>
-      <div class="controls-row">
-        <div class="path-row" style="flex:1;min-width:280px;"><select class="root-sel" id="db-root"></select><input type="text" id="db-path" value="outputs/vrk_workbench/debate.json"><button class="btn sm" data-pick-root="db-root" data-pick-input="db-path" data-pick-kind="file" data-pick-exts="json">浏览</button></div>
-        <button class="btn" id="btn-db-load">加载会话</button>
-        <button class="btn" id="btn-db-copy-brief">复制 Decision Brief</button>
-      </div>
-      <div class="grid-2" style="margin-top:8px;">
-        <div class="card-nested card" style="padding:14px;">
-          <h3>初始化新辩论</h3>
-          <label class="field" style="margin-bottom:8px;"><span>议题 (Topic)</span><input type="text" id="db-topic" placeholder="RAW linear vs sRGB pretraining"></label>
-          <label class="field" style="margin-bottom:8px;"><span>初始假设（每行一条）</span><textarea id="db-assumptions" rows="3" placeholder="Linear RAW domain reduces aliasing"></textarea></label>
-          <button class="btn primary" id="btn-db-init" title="在指定路径创建新的假设账本辩论 JSON（硬上限 2 轮）">初始化会话（硬上限 2 轮）</button>
-        </div>
-        <div class="card-nested card" style="padding:14px;">
-          <h3>追加一轮记录</h3>
-          <div class="form-grid">
-            <label class="field"><span>角色</span><input type="text" id="db-role" value="Advocate"></label>
-            <label class="field"><span>最快判别实验</span><input type="text" id="db-exp" placeholder="5 分钟合成正弦测试"></label>
-          </div>
-          <label class="field" style="margin-bottom:6px;"><span>核心立场 *</span><input type="text" id="db-pos" placeholder="保留 RAW 域输入与 CFA-aware stem"></label>
-          <label class="field" style="margin-bottom:6px;"><span>反驳点（每行一条）</span><textarea id="db-obj" rows="2"></textarea></label>
-          <label class="field" style="margin-bottom:8px;"><span>新增假设（每行一条，第 2 轮为空将触发低增益熔断）</span><textarea id="db-hyp" rows="2"></textarea></label>
-          <button class="btn ok" id="btn-db-add" title="追加本轮记录；若已触发熔断将拒绝第 3 轮">记录本轮</button>
-        </div>
-      </div>
-      <div id="db-result" style="margin-top:12px;"></div>
-      <div id="db-cli"></div>
-    </div>
-  </section>
-
-  <!-- 9. Config, Repo Security & Roadmap -->
+  <!-- 8. Config, Repo Security & Roadmap -->
   <section id="tab-config" class="tab-panel">
     <div class="grid-2">
       <div class="card">
@@ -417,7 +380,7 @@
           <tr><td class="mono">vrk.modalities</td><td><span class="pill running">DONE</span></td><td>统一模态适配器（RGB/HDR、RAW+ISP、Event、Video）</td></tr>
           <tr><td class="mono">vrk.tasks (6 builtins)</td><td><span class="pill running">DONE</span></td><td>denoising / super_res / demoire / hdr / raw_compress / video_restore</td></tr>
           <tr><td class="mono">vrk qc / passport / ledger</td><td><span class="pill running">DONE</span></td><td>动态 Worst-K 回归挖掘 + 数据集血缘护照 + 实验账本 + 发布打包</td></tr>
-          <tr><td class="mono">vrk paper / hw / debate</td><td><span class="pill running">DONE</span></td><td>LaTeX 机审 / SVG+Draw.io 框图库 / 幻灯片与 BenchCard / PyTorch Profiling / 2 轮熔断辩论</td></tr>
+          <tr><td class="mono">vrk paper / hw</td><td><span class="pill running">DONE</span></td><td>LaTeX 机审 / SVG+Draw.io 框图库 / 幻灯片与 BenchCard / PyTorch Profiling</td></tr>
         </tbody>
       </table>
     </div>
@@ -428,7 +391,7 @@
     <div class="card">
       <h3>使用指南与按钮说明书</h3>
       <div class="help-search-row">
-        <input type="search" id="help-search" placeholder="搜索模块、按钮、快捷键或概念（如 EV、LSC、熔断、R0、EMA）..." style="flex:1;min-width:260px;">
+        <input type="search" id="help-search" placeholder="搜索模块、按钮、快捷键或概念（如 EV、LSC、LaTeX、R0、EMA）..." style="flex:1;min-width:260px;">
         <button class="btn sm" id="btn-help-clear">清空搜索</button>
       </div>
       <div id="help-toc" class="help-toc"></div>

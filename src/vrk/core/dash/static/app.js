@@ -6,7 +6,7 @@
     abSplit:50, abZoomIdx:0, abZooms:[1,2,3], abEv:0, activeLogRunId:null,
     chartData:null, activeTab:"overview",
     lastLedgerMd:"", lastTexlintMd:"", lastTexlintReport:null, lastTexlintFilter:"all",
-    lastBenchMd:"", lastDebateBrief:"",
+    lastBenchMd:"",
     picker:{ rootInputId:null, targetInputId:null, kind:"all", exts:"", rootIdx:0, relPath:"", parentPath:"", entries:[] },
     qcPollTimer:null,
   };
@@ -60,7 +60,7 @@
   // Appearance (follows system preference by default) & Tabs
   const TAB_TITLES = {
     overview:"总览", curves:"训练曲线", html:"可视化网页", ab:"多模态 A/B",
-    qc:"动态质检", data:"血缘与账本", paper:"论文工作台", debate:"结构化辩论",
+    qc:"动态质检", data:"血缘与账本", paper:"论文工作台",
     config:"配置与安全", help:"使用指南",
   };
   const THEME_MODES = ["auto", "dark", "light"];
@@ -681,42 +681,6 @@
   });
   $("btn-bn-copy-md").addEventListener("click", () => state.lastBenchMd ? copyText(state.lastBenchMd) : toast("请先生成对比表"));
 
-  // Debate
-  function renderDebate(data) {
-    state.lastDebateBrief = data.brief_md || "";
-    if (!data.exists && !data.session) { $("db-result").innerHTML = `<div class="empty">会话不存在，请在左侧初始化。</div>`; return; }
-    const s = data.session;
-    const banner = s.circuit_breaker_tripped
-      ? `<div class="status-banner warn"><strong>⛔ 熔断已触发（${s.rounds.length}/${s.max_rounds} 轮）</strong>：${esc(s.breaker_reason || "")} — 请由人类研究者结合下方破局透镜做决策。</div>`
-      : `<div class="status-banner ok">会话进行中：${esc(s.topic)}（${s.rounds.length}/${s.max_rounds} 轮）</div>`;
-    const assump = (s.assumptions||[]).map((a)=>`<li><code class="mono">${esc(a.id)}</code> ${esc(a.statement)}</li>`).join("") || "<li class='muted'>无</li>";
-    const rnds = (s.rounds||[]).map((r)=>`<div class="card" style="background:var(--panel-2);margin-bottom:8px;"><strong>Round ${r.round_num} · ${esc(r.role)}</strong><div>${esc(r.position)}</div>${r.new_hypotheses?.length?`<div class="muted" style="font-size:12px;">新假设: ${r.new_hypotheses.map(esc).join("；")}</div>`:""}${r.suggested_experiment?`<div class="muted" style="font-size:12px;">判别实验: ${esc(r.suggested_experiment)}</div>`:""}</div>`).join("");
-    const lenses = (data.paradigm_breaks||[]).map((l)=>`<div class="lens-card"><strong>${esc(l.title)}</strong><div>${esc(l.question)}</div></div>`).join("");
-    $("db-result").innerHTML = `${banner}<div style="margin-bottom:10px;"><strong>假设账本</strong><ul style="margin:6px 0 0;padding-left:20px;">${assump}</ul></div>${rnds}<h4 style="margin:12px 0 8px;">5 个跨领域破局透镜</h4><div class="grid-lenses">${lenses}</div>`;
-  }
-  $("btn-db-load").addEventListener("click", async () => {
-    try { const res = await apiPost("/api/actions/debate/load", { root_idx: $("db-root").value, session_path: $("db-path").value.trim() }); renderCli("db-cli", res.cli_cmd); renderDebate(res); }
-    catch (e) { $("db-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
-  });
-  $("btn-db-init").addEventListener("click", async () => {
-    try { const res = await apiPost("/api/actions/debate/init", { root_idx: $("db-root").value, session_path: $("db-path").value.trim(), topic: $("db-topic").value.trim(), assumptions: $("db-assumptions").value }); renderCli("db-cli", res.cli_cmd); renderDebate(res); toast("已初始化辩论会话"); }
-    catch (e) { $("db-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
-  });
-  $("btn-db-add").addEventListener("click", async () => {
-    try {
-      const res = await apiPost("/api/actions/debate/add_round", {
-        root_idx: $("db-root").value, session_path: $("db-path").value.trim(),
-        role: $("db-role").value.trim(), position: $("db-pos").value.trim(),
-        objections: $("db-obj").value, hypotheses: $("db-hyp").value, experiment: $("db-exp").value.trim(),
-      });
-      renderCli("db-cli", res.cli_cmd); renderDebate(res);
-    } catch (e) {
-      if (e.data && e.data.session) { renderDebate(e.data); toast("已达熔断上限，拒绝第 3 轮"); }
-      else $("db-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`;
-    }
-  });
-  $("btn-db-copy-brief").addEventListener("click", () => state.lastDebateBrief ? copyText(state.lastDebateBrief) : toast("请先加载或初始化会话"));
-
   // Repo Check
   $("btn-chk-run").addEventListener("click", async () => {
     try {
@@ -779,7 +743,7 @@
     }));
     box.innerHTML = matched.length
       ? matched.map((d) => renderHelpSectionHtml(d, true)).join("")
-      : `<div class="card empty">未找到与 “${esc(query)}” 匹配的说明，试试搜 EV、LSC、熔断、R0 或 EMA。</div>`;
+      : `<div class="card empty">未找到与 “${esc(query)}” 匹配的说明，试试搜 EV、LSC、LaTeX、R0 或 EMA。</div>`;
     box.querySelectorAll("[data-help-jump]").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.helpJump)));
   }
   function openContextHelp(tabId) {
