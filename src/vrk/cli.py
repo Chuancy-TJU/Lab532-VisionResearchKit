@@ -21,9 +21,9 @@ ROADMAP = [
     ("ledger", "DONE", "Append-only experiment ledger (`ledger.jsonl`) & Markdown table exporter"),
     ("new", "DONE", "AI-native scaffolder for custom tasks, modalities, and project_state.yaml"),
     ("check-repo", "DONE", "Sharing-hygiene scanner (personal paths, hardcoded IPs, secrets, large files)"),
-    ("paper", "PLAN", "tex_lint + JSON table verifier, paperfig lint, slide_kit, bench_card"),
-    ("hw", "PLAN", "Model Params/MACs/latency & FPGA/edge operator friendliness profiler"),
-    ("debate", "PLAN", "Assumption-ledger 2-round dual-AI falsification & divergence brief"),
+    ("paper", "DONE", "tex_lint + JSON table verifier, paperfig SVG/Draw.io + lint, slide_kit, bench_card"),
+    ("hw", "DONE", "Model Params/MACs/latency & FPGA/edge operator friendliness profiler"),
+    ("debate", "DONE", "Assumption-ledger 2-round circuit breaker & paradigm-break brief"),
 ]
 
 
@@ -353,6 +353,177 @@ def _cmd_check_repo(args: argparse.Namespace) -> int:
     return 0 if report["ok"] else 1
 
 
+def _cmd_paper(args: argparse.Namespace) -> int:
+    from .core.paper import (
+        BenchCard,
+        build_slide_deck,
+        compare_bench_cards,
+        lint_figure,
+        lint_tex,
+        load_bench_cards,
+        render_tex_lint_md,
+        save_bench_card,
+    )
+
+    if args.paper_cmd == "texlint":
+        report = lint_tex(args.target, max_pages=args.max_pages, long_sentence_words=args.long_sentence)
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(render_tex_lint_md(report))
+        if args.output:
+            out = pathlib.Path(args.output)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(
+                json.dumps(report, indent=2, ensure_ascii=False) if args.json else render_tex_lint_md(report),
+                encoding="utf-8",
+            )
+        return 0 if report["ok"] else 1
+
+    if args.paper_cmd == "figlint":
+        report = lint_figure(
+            args.target,
+            tex_dir=args.tex_dir,
+            min_font_pt=args.min_font_pt,
+            max_whitespace_ratio=args.max_whitespace,
+        )
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            status = "PASS" if report["ok"] else "FAIL"
+            print(
+                f"[{status}] {report['path']} ({report['kind']}, {report['width']}x{report['height']}, "
+                f"whitespace={report['whitespace_ratio']:.2f}, errors={report['errors']}, warnings={report['warnings']})"
+            )
+            for f in report["findings"]:
+                print(f"  [{f['severity'].upper():5s}] {f['code']}: {f['message']}")
+        return 0 if report["ok"] else 1
+
+    if args.paper_cmd == "slides":
+        src = pathlib.Path(args.markdown_path)
+        if not src.is_file():
+            raise FileNotFoundError(f"Slide markdown not found: {src}")
+        out = build_slide_deck(
+            src.read_text(encoding="utf-8"),
+            args.output,
+            title=args.title,
+            base_dir=src.parent,
+            embed_images=args.embed_images,
+        )
+        print(f"Built slide deck: {out}")
+        return 0
+
+    if args.paper_cmd == "bench":
+        if args.bench_cmd == "add":
+            card = BenchCard(
+                name=args.name,
+                task=args.task or "",
+                params_m=args.params_m,
+                macs_g=args.macs_g,
+                latency_ms=args.latency_ms,
+                fps=args.fps,
+                peak_vram_mb=args.peak_vram_mb,
+                device=args.device or "",
+                precision=args.precision or "",
+                input_shape=[int(x) for x in args.input_shape] if args.input_shape else [],
+                metrics={k: float(v) for k, v in _parse_kv_pairs(args.metric).items() if isinstance(v, (int, float))},
+                notes=args.notes or "",
+            )
+            out = save_bench_card(card, args.output)
+            print(f"Saved benchmark card to {out}")
+            return 0
+        if args.bench_cmd == "compare":
+            cards = load_bench_cards(args.paths)
+            md = compare_bench_cards(cards, metric_keys=args.metrics)
+            if args.output:
+                out = pathlib.Path(args.output)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_text(md, encoding="utf-8")
+                print(f"Exported benchmark comparison ({len(cards)} cards) to {out}")
+            else:
+                print(md)
+            return 0
+    return 1
+
+
+def _cmd_hw(args: argparse.Namespace) -> int:
+    from .core.hw import audit_operator_list, format_hw_report_md, profile_torch_model
+
+    if args.hw_cmd == "audit-ops":
+        report = audit_operator_list(args.ops)
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(format_hw_report_md(report))
+        return 0
+
+    if args.hw_cmd == "profile":
+        import importlib
+
+        if ":" not in args.factory:
+            raise ValueError("Expected module:callable format for --factory (e.g. mypkg.models:build_net)")
+        mod_name, attr_name = args.factory.split(":", 1)
+        mod = importlib.import_module(mod_name)
+        factory = getattr(mod, attr_name)
+        model = factory() if callable(factory) else factory
+        report = profile_torch_model(
+            model,
+            input_shape=tuple(int(x) for x in args.input_shape),
+            device=args.device,
+            warmup=args.warmup,
+            runs=args.runs,
+            dtype=args.dtype,
+        )
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(format_hw_report_md(report))
+        return 0
+    return 1
+
+
+def _cmd_debate(args: argparse.Namespace) -> int:
+    from .core.debate import init_debate, load_debate, record_round, render_decision_brief, save_debate
+
+    if args.debate_cmd == "init":
+        sess = init_debate(
+            args.topic,
+            assumptions=args.assumption,
+            max_rounds=args.max_rounds,
+            out_path=args.output,
+        )
+        print(f"Initialized debate session: {args.output} (max_rounds={sess.max_rounds}, assumptions={len(sess.assumptions)})")
+        return 0
+
+    if args.debate_cmd == "add-round":
+        sess = load_debate(args.session_path)
+        rnd = record_round(
+            sess,
+            role=args.role,
+            position=args.position,
+            objections=args.objection,
+            new_hypotheses=args.hypothesis,
+            suggested_experiment=args.experiment or "",
+        )
+        save_debate(sess, args.session_path)
+        status = f"TRIPPED ({sess.breaker_reason})" if sess.circuit_breaker_tripped else "OPEN"
+        print(f"Recorded round {rnd.round_num}/{sess.max_rounds} — breaker: {status}")
+        return 0
+
+    if args.debate_cmd == "brief":
+        sess = load_debate(args.session_path)
+        md = render_decision_brief(sess)
+        if args.output:
+            out = pathlib.Path(args.output)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(md, encoding="utf-8")
+            print(f"Wrote decision brief to {out}")
+        else:
+            print(md)
+        return 0
+    return 1
+
+
 def _cmd_roadmap(_args: argparse.Namespace) -> int:
     print(f"Lab532-VisionResearchKit v{__version__} roadmap:\n")
     for mod, state, desc in ROADMAP:
@@ -502,6 +673,95 @@ def build_parser() -> argparse.ArgumentParser:
     p_chk.add_argument("--max-mb", type=float, default=5.0)
     p_chk.add_argument("--json", action="store_true")
     p_chk.set_defaults(func=_cmd_check_repo)
+
+    p_paper = sub.add_parser("paper", help="Publication toolkit (texlint, figlint, slides, bench)")
+    paper_sub = p_paper.add_subparsers(dest="paper_cmd", required=True)
+    p_tl = paper_sub.add_parser("texlint", help="Deterministic static linter for LaTeX papers/logs/tables")
+    p_tl.add_argument("target")
+    p_tl.add_argument("--max-pages", type=int, default=None)
+    p_tl.add_argument("--long-sentence", type=int, default=45)
+    p_tl.add_argument("-o", "--output", default=None)
+    p_tl.add_argument("--json", action="store_true")
+    p_tl.set_defaults(func=_cmd_paper)
+
+    p_fl = paper_sub.add_parser("figlint", help="Static publication linter for SVG or raster figures")
+    p_fl.add_argument("target")
+    p_fl.add_argument("--tex-dir", default=None)
+    p_fl.add_argument("--min-font-pt", type=float, default=7.0)
+    p_fl.add_argument("--max-whitespace", type=float, default=0.48)
+    p_fl.add_argument("--json", action="store_true")
+    p_fl.set_defaults(func=_cmd_paper)
+
+    p_sl = paper_sub.add_parser("slides", help="Build zero-CDN 16:9 HTML slide deck from Markdown")
+    p_sl.add_argument("markdown_path")
+    p_sl.add_argument("-o", "--output", required=True)
+    p_sl.add_argument("--title", default="VRK Slide Deck")
+    p_sl.add_argument("--embed-images", action="store_true")
+    p_sl.set_defaults(func=_cmd_paper)
+
+    p_bn = paper_sub.add_parser("bench", help="Benchmark cards for comparable model reporting")
+    bn_sub = p_bn.add_subparsers(dest="bench_cmd", required=True)
+    p_bna = bn_sub.add_parser("add", help="Save a BenchCard JSON file")
+    p_bna.add_argument("output")
+    p_bna.add_argument("--name", required=True)
+    p_bna.add_argument("--task", default="")
+    p_bna.add_argument("--params-m", type=float, default=None)
+    p_bna.add_argument("--macs-g", type=float, default=None)
+    p_bna.add_argument("--latency-ms", type=float, default=None)
+    p_bna.add_argument("--fps", type=float, default=None)
+    p_bna.add_argument("--peak-vram-mb", type=float, default=None)
+    p_bna.add_argument("--device", default="")
+    p_bna.add_argument("--precision", default="")
+    p_bna.add_argument("--input-shape", nargs="*", type=int, default=None)
+    p_bna.add_argument("--metric", nargs="*", default=None)
+    p_bna.add_argument("--notes", default="")
+    p_bna.set_defaults(func=_cmd_paper)
+
+    p_bnc = bn_sub.add_parser("compare", help="Compare BenchCard JSON files as a Markdown table")
+    p_bnc.add_argument("paths", nargs="+")
+    p_bnc.add_argument("--metrics", nargs="*", default=None)
+    p_bnc.add_argument("-o", "--output", default=None)
+    p_bnc.set_defaults(func=_cmd_paper)
+
+    p_hw = sub.add_parser("hw", help="Hardware/FPGA operator audit & optional PyTorch profiler")
+    hw_sub = p_hw.add_subparsers(dest="hw_cmd", required=True)
+    p_hao = hw_sub.add_parser("audit-ops", help="Audit a list of operator names for edge/FPGA friendliness")
+    p_hao.add_argument("ops", nargs="+")
+    p_hao.add_argument("--json", action="store_true")
+    p_hao.set_defaults(func=_cmd_hw)
+
+    p_hpr = hw_sub.add_parser("profile", help="Profile a PyTorch model from module:callable factory")
+    p_hpr.add_argument("--factory", required=True, help="Import spec 'pkg.module:builder_fn'")
+    p_hpr.add_argument("--input-shape", nargs="+", type=int, default=[1, 3, 256, 256])
+    p_hpr.add_argument("--device", default="cpu")
+    p_hpr.add_argument("--dtype", default=None, choices=["fp32", "fp16", "bf16"])
+    p_hpr.add_argument("--warmup", type=int, default=2)
+    p_hpr.add_argument("--runs", type=int, default=5)
+    p_hpr.add_argument("--json", action="store_true")
+    p_hpr.set_defaults(func=_cmd_hw)
+
+    p_deb = sub.add_parser("debate", help="Structured assumption-ledger debate with 2-round circuit breaker")
+    deb_sub = p_deb.add_subparsers(dest="debate_cmd", required=True)
+    p_di = deb_sub.add_parser("init", help="Initialize a debate session JSON")
+    p_di.add_argument("topic")
+    p_di.add_argument("-o", "--output", required=True)
+    p_di.add_argument("--assumption", action="append", default=[])
+    p_di.add_argument("--max-rounds", type=int, default=2)
+    p_di.set_defaults(func=_cmd_debate)
+
+    p_dr = deb_sub.add_parser("add-round", help="Record a debate round (enforces 2-round / low-gain breaker)")
+    p_dr.add_argument("session_path")
+    p_dr.add_argument("--role", required=True)
+    p_dr.add_argument("--position", required=True)
+    p_dr.add_argument("--objection", action="append", default=[])
+    p_dr.add_argument("--hypothesis", action="append", default=[])
+    p_dr.add_argument("--experiment", default="")
+    p_dr.set_defaults(func=_cmd_debate)
+
+    p_db = deb_sub.add_parser("brief", help="Render Markdown decision brief with paradigm-break lenses")
+    p_db.add_argument("session_path")
+    p_db.add_argument("-o", "--output", default=None)
+    p_db.set_defaults(func=_cmd_debate)
 
     p_road = sub.add_parser("roadmap", help="Show toolkit roadmap")
     p_road.set_defaults(func=_cmd_roadmap)

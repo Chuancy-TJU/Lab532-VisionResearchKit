@@ -20,6 +20,7 @@ pip install --no-build-isolation --no-deps -e .
 # 按需安装模态与绘图依赖：
 pip install -e ".[viz,plots]"       # numpy + pillow + scipy + matplotlib
 pip install -e ".[raw,event]"       # rawpy (.dng) + h5py (.h5 event)
+pip install -e ".[pdf,torch]"       # pymupdf (PDF页数检查) + torch (模型Profiling)
 ```
 
 > 个人目录配置默认存于本机 `~/.config/lab532-vrk/config.json`，仓库内不包含任何个人路径或数据。
@@ -31,7 +32,7 @@ pip install -e ".[raw,event]"       # rawpy (.dng) + h5py (.h5 event)
 ```text
 Lab532-VisionResearchKit/
 ├── src/vrk/
-│   ├── core/            # 【复用层】100% 任务/模态无关（dash / viz / repo_check / 后续 qc, passport, paper, hw, debate）
+│   ├── core/            # 【复用层】100% 任务/模态无关（dash / viz / qc / passport / paper / hw / debate / repo_check）
 │   ├── modalities/      # 【模态层】rgb / raw (+极简可控 ISP) / event / video 统一 IO、预览与物理体检
 │   ├── tasks/           # 【任务层】TaskPlugin 接口契约 + 后续内置任务插件
 │   ├── registry.py      # 统一插件注册中心与可选依赖探测
@@ -84,7 +85,23 @@ vrk passport pack /path/to/project -o release.tar.gz --checkpoints weights/best.
 vrk ledger add ledger.jsonl --name ExpA --task demoire --paper-ref "Table 1" --metric psnr=32.45 ssim=0.951
 vrk ledger export ledger.jsonl -o paper_table.md
 
-# 10. 提交/分享前防泄密自检（拦截个人绝对路径、硬编码 IP、密钥、大文件）
+# 10. 论文机审 / 框图体检 / 离线幻灯片 / BenchCard
+vrk paper texlint paper/main.tex --max-pages 8 -o texlint.md
+vrk paper figlint paper/fig_arch.svg --tex-dir paper/
+vrk paper slides talk.md -o slides.html --embed-images
+vrk paper bench add card_a.json --name Ours --task demoire --params-m 4.2 --metric psnr=32.4
+vrk paper bench compare card_a.json card_b.json -o bench_table.md
+
+# 11. 硬件 / FPGA 算子体检与可选 PyTorch Profiling
+vrk hw audit-ops Conv2d ReLU LayerNorm FFT
+vrk hw profile --factory mypkg.models:build_net --input-shape 1 3 256 256 --device cpu
+
+# 12. 假设账本 + 硬 2 轮熔断结构化辩论（防循环怪圈）
+vrk debate init "Raw vs sRGB pretraining" -o debate.json --assumption "RAW linear domain reduces aliasing"
+vrk debate add-round debate.json --role Advocate --position "Keep RAW input" --hypothesis "Add CFA-aware conv"
+vrk debate brief debate.json -o decision_brief.md
+
+# 13. 提交/分享前防泄密自检（拦截个人绝对路径、硬编码 IP、密钥、大文件）
 vrk check-repo .
 ```
 
@@ -106,7 +123,7 @@ vrk check-repo .
 | Phase 1 | `core/dash` v0.1（GPU/tmux/磁盘/曲线/HTML 聚合/A-B） | **DONE** |
 | Phase 2 | 更名 `Lab532-VisionResearchKit` + 四层架构 + `core/viz`（零 cv2 + 网格/探针/快照）+ `modalities/`（RGB/RAW/Event/Video）+ `vrk dash` v0.2（日志去重 + 在线 EV 预览）+ `new` / `check-repo` / `AGENTS.md` | **DONE** |
 | Phase 3 | `core/qc`（动态 Worst-K 异常挖掘）+ `core/passport`（血缘护照/账本/打包）+ 6 个内置任务插件（`denoising` / `super_res` / `demoire` / `hdr` / `raw_compress` / `video_restore`） | **DONE** |
-| Phase 4 | `core/paper`（tex_lint / paperfig 机审 / slide_kit / bench_card）+ `core/hw`（算子/FPGA 体检）+ `core/debate`（2 轮熔断双 AI 评审） | PLAN |
+| Phase 4 | `core/paper`（tex_lint / paperfig SVG+Draw.io / slide_kit / bench_card）+ `core/hw`（算子/FPGA 体检）+ `core/debate`（2 轮熔断双 AI 评审） | **DONE** |
 
 ---
 
