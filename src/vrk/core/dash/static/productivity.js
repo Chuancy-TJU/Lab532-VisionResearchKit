@@ -537,10 +537,22 @@
         `<td style="white-space:nowrap;">${tmBtn} ${activeBtns}</td>` +
         `</tr>`;
     }).join("");
-    tbody.querySelectorAll("[data-q-up]").forEach((b) => b.addEventListener("click", async () => { await apiPost("/api/actions/queue/move", { id: b.dataset.qUp, direction: "up" }); loadQueue(); }));
-    tbody.querySelectorAll("[data-q-down]").forEach((b) => b.addEventListener("click", async () => { await apiPost("/api/actions/queue/move", { id: b.dataset.qDown, direction: "down" }); loadQueue(); }));
-    tbody.querySelectorAll("[data-q-cancel]").forEach((b) => b.addEventListener("click", async () => { await apiPost("/api/actions/queue/cancel", { id: b.dataset.qCancel }); toast("已取消排队"); loadQueue(); }));
-    tbody.querySelectorAll("[data-q-del]").forEach((b) => b.addEventListener("click", async () => { await apiPost("/api/actions/queue/remove", { id: b.dataset.qDel }); loadQueue(); }));
+    tbody.querySelectorAll("[data-q-up]").forEach((b) => b.addEventListener("click", async () => {
+      try { await apiPost("/api/actions/queue/move", { id: b.dataset.qUp, direction: "up" }); loadQueue(); }
+      catch (e) { toast("操作失败: " + e.message); }
+    }));
+    tbody.querySelectorAll("[data-q-down]").forEach((b) => b.addEventListener("click", async () => {
+      try { await apiPost("/api/actions/queue/move", { id: b.dataset.qDown, direction: "down" }); loadQueue(); }
+      catch (e) { toast("操作失败: " + e.message); }
+    }));
+    tbody.querySelectorAll("[data-q-cancel]").forEach((b) => b.addEventListener("click", async () => {
+      try { await apiPost("/api/actions/queue/cancel", { id: b.dataset.qCancel }); toast("已取消排队"); loadQueue(); }
+      catch (e) { toast("操作失败: " + e.message); }
+    }));
+    tbody.querySelectorAll("[data-q-del]").forEach((b) => b.addEventListener("click", async () => {
+      try { await apiPost("/api/actions/queue/remove", { id: b.dataset.qDel }); loadQueue(); }
+      catch (e) { toast("操作失败: " + e.message); }
+    }));
     tbody.querySelectorAll("[data-q-snap]").forEach((b) => b.addEventListener("click", async () => {
       try {
         const pv = await apiPost("/api/actions/fs/preview", { root_idx: Number(b.dataset.qRoot), rel_path: b.dataset.qSnap });
@@ -557,10 +569,12 @@
   });
   if ($("btn-q-refresh")) $("btn-q-refresh").addEventListener("click", loadQueue);
   if ($("btn-q-pause")) $("btn-q-pause").addEventListener("click", async () => {
-    const nextPaused = !(P.queueState && P.queueState.paused);
-    const res = await apiPost("/api/actions/queue/pause", { paused: nextPaused });
-    renderQueue(res.state);
-    toast(nextPaused ? "已暂停队列调度" : "已恢复队列调度");
+    try {
+      const nextPaused = !(P.queueState && P.queueState.paused);
+      const res = await apiPost("/api/actions/queue/pause", { paused: nextPaused });
+      renderQueue(res.state);
+      toast(nextPaused ? "已暂停队列调度" : "已恢复队列调度");
+    } catch (e) { toast("操作失败: " + e.message); }
   });
   if ($("btn-q-add")) $("btn-q-add").addEventListener("click", async () => {
     try {
@@ -656,8 +670,10 @@
       $("nf-msg").textContent = "发送测试消息中…";
       const res = await apiPost("/api/actions/notify/test", {});
       renderNotifyConfig(res.config);
-      $("nf-msg").textContent = res.result.ok ? "测试消息发送成功！" : ("失败: " + (res.result.error || res.result.reason));
-      toast(res.result.ok ? "钉钉测试发送成功" : "发送失败，请检查 URL/关键词/加签");
+      const rawErr = res.result.error || res.result.reason || "";
+      const errMsg = rawErr === "missing_webhook_url" ? "请先填写 Webhook URL 并保存" : rawErr;
+      $("nf-msg").textContent = res.result.ok ? "测试消息发送成功！" : ("失败: " + errMsg);
+      toast(res.result.ok ? "钉钉测试发送成功" : ("发送失败: " + errMsg));
     } catch (e) {
       $("nf-msg").textContent = "发送失败: " + e.message;
       toast("测试失败: " + e.message);

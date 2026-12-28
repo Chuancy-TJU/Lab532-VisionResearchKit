@@ -45,9 +45,11 @@
     roiDragging: false,
     roiStart: { x: 0, y: 0 },
     roiRectNorm: null,
-    fmTreeExpanded: new Set([""]),
+    fmTreeExpanded: new Set(),
+    fmTreeInitRoots: new Set(),
     fmTreeCache: new Map(),
     expandedScenes: new Set(),
+    _lastQueueExpSig: "",
   };
 
   function saveCollapsed() { saveJsonLS(LS_COLLAPSED, Array.from(UX.collapsed)); }
@@ -100,6 +102,7 @@
           child.relPath = only.relPath;
           child.items = only.items;
           child.children = only.children;
+          child.childList = only.childList;
         }
         arr.push(child);
       }
@@ -110,13 +113,13 @@
     return out;
   }
 
-  function collectAllBranchKeys(nodes, prefix) {
+  function collectAllBranchKeys(nodes, prefix, minDepth = 1) {
     const keys = [];
-    const walk = (n) => {
-      keys.push(`${prefix}:${n.key}`);
-      (n.childList || []).forEach(walk);
+    const walk = (n, depth) => {
+      if (depth >= minDepth) keys.push(`${prefix}:${n.key}`);
+      (n.childList || []).forEach((ch) => walk(ch, depth + 1));
     };
-    nodes.forEach(walk);
+    nodes.forEach((n) => walk(n, 0));
     return keys;
   }
 
@@ -613,6 +616,10 @@
     const treeEl = $("fm-tree");
     if (!treeEl) return;
     const rootIdx = Number($("fm-root")?.value || 0);
+    if (!UX.fmTreeInitRoots.has(rootIdx)) {
+      UX.fmTreeInitRoots.add(rootIdx);
+      UX.fmTreeExpanded.add(`${rootIdx}:`);
+    }
     if (force) UX.fmTreeCache.clear();
     const renderNode = async (rel, depth) => {
       const ck = `${rootIdx}:${rel}`;
@@ -622,7 +629,7 @@
           UX.fmTreeCache.set(ck, (res.entries || []).filter((e) => e.is_dir));
         } catch { UX.fmTreeCache.set(ck, []); }
       }
-      const isExp = UX.fmTreeExpanded.has(ck) || rel === "";
+      const isExp = UX.fmTreeExpanded.has(ck);
       const active = (window.VRK_CC?.getFmPath ? window.VRK_CC.getFmPath() : "") === rel;
       const pad = 6 + depth * 12;
       const nm = rel ? rel.split("/").pop() : rootLabel(rootIdx);
@@ -648,8 +655,27 @@
       const p = row.dataset.fmtPath;
       UX.fmTreeExpanded.add(`${rootIdx}:${p}`);
       if (window.VRK_CC?.setFmPath) window.VRK_CC.setFmPath(p);
-      loadFmTree(false);
     }));
+  }
+  function syncFmTreeActive(force = false) {
+    const rootIdx = Number($("fm-root")?.value || 0);
+    const curPath = String(window.VRK_CC?.getFmPath ? window.VRK_CC.getFmPath() : "").replace(/^\/+|\/+$/g, "");
+    UX.fmTreeInitRoots.add(rootIdx);
+    UX.fmTreeExpanded.add(`${rootIdx}:`);
+    if (curPath) {
+      const parts = curPath.split("/").filter(Boolean);
+      let acc = "";
+      for (const p of parts) {
+        acc = acc ? `${acc}/${p}` : p;
+        UX.fmTreeExpanded.add(`${rootIdx}:${acc}`);
+      }
+    }
+    return loadFmTree(Boolean(force));
+  }
+  function refreshVisTreeIfOpen() {
+    if ($("vis-tree-backdrop")?.classList.contains("open")) {
+      renderVisTreeModal();
+    }
   }
   if ($("fm-tree-refresh")) $("fm-tree-refresh").addEventListener("click", () => loadFmTree(true));
   if ($("fm-root")) $("fm-root").addEventListener("change", () => loadFmTree(false));
@@ -658,8 +684,14 @@
   function syncQueueFromExp(exps) {
     const sel = $("q-from-exp");
     if (!sel) return;
+    const list = exps || [];
+    const sig = JSON.stringify(list.map((e) => [e.id, e.root_idx || 0, e.rel_dir, e.name, e.meta?.alias || ""]));
+    if (sig === UX._lastQueueExpSig) return;
+    UX._lastQueueExpSig = sig;
+    const prev = sel.value;
     sel.innerHTML = `<option value="">从已有实验填入目录…</option>` +
-      (exps || []).map((e) => `<option value="${e.root_idx || 0}::${esc(e.rel_dir)}" data-name="${esc(e.name)}">${esc(e.meta?.alias || e.name)} (R${e.root_idx || 0})</option>`).join("");
+      list.map((e) => `<option value="${e.root_idx || 0}::${esc(e.rel_dir)}" data-name="${esc(e.name)}">${esc(e.meta?.alias || e.name)} (R${e.root_idx || 0})</option>`).join("");
+    if (prev && Array.from(sel.options).some((o) => o.value === prev)) sel.value = prev;
   }
   if ($("q-from-exp")) $("q-from-exp").addEventListener("change", () => {
     const p = parseAbVal($("q-from-exp").value);
@@ -691,6 +723,8 @@
     openAbVsLq,
     exitAbTools,
     loadFmTree,
+    syncFmTreeActive,
+    refreshVisTreeIfOpen,
     syncQueueFromExp,
     handleAbPointerDown,
     handleAbPointerMove,

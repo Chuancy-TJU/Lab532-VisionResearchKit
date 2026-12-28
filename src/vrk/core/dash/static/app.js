@@ -214,6 +214,9 @@
     const names = Array.isArray(rootNames) && rootNames.length === roots.length
       ? rootNames
       : roots.map((r) => String(r).split("/").filter(Boolean).pop() || r);
+    const sig = JSON.stringify({ roots, names });
+    if (state._lastRootsSig === sig) return;
+    state._lastRootsSig = sig;
     const opts = roots.map((r, i) => `<option value="${i}" title="${esc(r)}">R${i} · ${esc(names[i])}</option>`).join("");
     document.querySelectorAll("select.root-sel").forEach((sel) => {
       const prev = sel.value; sel.innerHTML = opts;
@@ -425,6 +428,8 @@
       const r = await apiGet(`/api/vis_dirs?refresh=${force?1:0}`);
       state.visDirs = r.items || [];
       renderVisDirOptions();
+      if (window.VRK_UX?.refreshVisTreeIfOpen) window.VRK_UX.refreshVisTreeIfOpen();
+      if (force) toast(`已重扫 ${state.visDirs.length} 个结果目录`);
     } catch (e) {
       $("ab-stats").textContent = "加载失败: "+e.message;
       toast("扫描结果目录失败: " + e.message);

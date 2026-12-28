@@ -224,11 +224,13 @@
     $("exp-backdrop").classList.add("open");
     try {
       const d = await apiPost("/api/actions/exp/detail", { root_idx: exp.root_idx || 0, rel_dir: exp.rel_dir });
+      $("expd-title").textContent = `实验详情 · ${d.meta?.alias || d.name}`;
       const lockBadge = d.is_running ? `<span class="pill running">运行中（物理操作已锁定）</span>` : `<span class="pill idle">可整理</span>`;
       const cfgBlocks = (d.configs || []).length
         ? d.configs.map((c, i) => `<details ${i === 0 ? "open" : ""} style="margin-bottom:8px;"><summary class="mono" style="cursor:pointer;font-weight:600;">${esc(c.rel_path)}${c.truncated ? " (前 64KB)" : ""}</summary><pre class="log-box cfg-tab-pre" style="margin-top:6px;">${esc(c.content)}</pre></details>`).join("")
         : `<div class="muted">未发现 *.yml / *.yaml / *.json 配置文件</div>`;
-      const visBtns = (d.vis_subdirs || []).slice(0, 8).map((v) =>
+      const visSubdirs = d.vis_subdirs || [];
+      const visBtns = visSubdirs.slice(0, 12).map((v) =>
         `<button class="btn sm" data-exp-vis="${v.root_idx}::${esc(v.rel_dir)}">看图: ${esc(v.name)}</button>` +
         `<button class="btn sm ok" data-exp-lq="${v.root_idx}::${esc(v.rel_dir)}" title="将此结果目录放入 A 侧，与常用/自选 LQ 输入目录对比">vs LQ</button>`
       ).join(" ");
@@ -242,10 +244,12 @@
         `<div class="controls-row">` +
         `<button class="btn sm primary" id="expd-btn-meta">编辑标注/标签</button>` +
         `<button class="btn sm ok" id="expd-btn-ledger">记入实验账本</button>` +
+        `<button class="btn sm" id="expd-btn-fm">在文件整理中打开</button>` +
         `<button class="btn sm" id="expd-btn-rename" ${d.is_running ? "disabled" : ""}>重命名目录</button>` +
-        `<button class="btn sm danger" id="expd-btn-trash" ${d.is_running ? "disabled" : ""}>移入回收站</button>` +
-        `${visBtns}</div>` +
+        `<button class="btn sm danger" id="expd-btn-trash" ${d.is_running ? "disabled" : ""}>移入回收站</button></div>` +
         `<div style="margin:6px 0 12px;">${renderMetaChips(d.meta)}</div>` +
+        `<h4>可视化结果目录 (${visSubdirs.length})</h4>` +
+        (visBtns ? `<div class="controls-row" style="margin-bottom:12px;">${visBtns}</div>` : `<div class="muted" style="margin-bottom:12px;">未发现可视化结果目录</div>`) +
         `<h4>磁盘占用明细</h4><div class="disk-breakdown">${diskHtml}</div>` +
         `<h4>磁盘瘦身助手（保留 latest / best，旧权重移入回收站）</h4>` +
         (d.checkpoints.prune.length
@@ -257,6 +261,14 @@
         rootIdx: d.root_idx, relPath: d.rel_dir, label: d.name, meta: d.meta,
         onSaved: () => { refreshOverview(); openExpDetail(exp); },
       }));
+      $("expd-btn-fm").addEventListener("click", () => {
+        $("exp-backdrop").classList.remove("open");
+        if ($("fm-root")) $("fm-root").value = String(d.root_idx);
+        cc.fmRoot = Number(d.root_idx);
+        cc.fmPath = d.rel_dir || "";
+        if (window.VRK_SWITCH_TAB) window.VRK_SWITCH_TAB("files");
+        else loadFilesDir(false);
+      });
       $("expd-btn-ledger").addEventListener("click", () => {
         if ($("ld-add-name")) $("ld-add-name").value = d.meta?.alias || d.name;
         if ($("ld-add-metrics")) {
@@ -491,7 +503,7 @@
         `<td class="mono muted" style="font-size:var(--text-caption);">${esc(it.rel_path)}</td>` +
         `<td class="mono">${it.size_kb >= 1024 ? (it.size_kb / 1024).toFixed(2) + " MB" : it.size_kb.toFixed(1) + " KB"}</td>` +
         `<td class="mono">${esc(fmtTime(it.mtime))}</td>` +
-        `<td style="white-space:nowrap;"><a class="btn primary sm" href="${esc(it.url)}" target="_blank" rel="noopener">打开</a> <button class="btn sm" data-hmeta="${esc(k)}">标注</button> <button class="btn sm" data-hren="${esc(k)}">重命名</button> <button class="btn sm danger" data-hdel="${esc(k)}">删除</button></td>` +
+        `<td style="white-space:nowrap;"><a class="btn primary sm" href="${esc(it.url)}" target="_blank" rel="noopener">打开</a> <button class="btn sm" data-hdir="${esc(k)}">所在目录</button> <button class="btn sm" data-hmeta="${esc(k)}">标注</button> <button class="btn sm" data-hren="${esc(k)}">重命名</button> <button class="btn sm danger" data-hdel="${esc(k)}">删除</button></td>` +
         `</tr>`
       );
       if (cc.htmlFoldScenes && isExp && children.length) {
@@ -530,6 +542,15 @@
       const it = byKey.get(b.dataset.hstar); if (!it) return;
       toggleStar(it.root_idx, it.rel_path, Boolean(it.meta?.starred), () => window.VRK_LOAD_HTML(true));
     }));
+    tbody.querySelectorAll("[data-hdir]").forEach((b) => b.addEventListener("click", () => {
+      const it = byKey.get(b.dataset.hdir); if (!it) return;
+      const d = dirOf(it.rel_path);
+      if ($("fm-root")) $("fm-root").value = String(it.root_idx || 0);
+      cc.fmRoot = Number(it.root_idx || 0);
+      cc.fmPath = d === "/" ? "" : d;
+      if (window.VRK_SWITCH_TAB) window.VRK_SWITCH_TAB("files");
+      else loadFilesDir(false);
+    }));
     tbody.querySelectorAll("[data-hmeta]").forEach((b) => b.addEventListener("click", () => {
       const it = byKey.get(b.dataset.hmeta); if (!it) return;
       openMetaModal({ rootIdx: it.root_idx, relPath: it.rel_path, label: it.name, meta: it.meta, onSaved: () => window.VRK_LOAD_HTML(true) });
@@ -543,7 +564,10 @@
     }));
     tbody.querySelectorAll("[data-hdel]").forEach((b) => b.addEventListener("click", async () => {
       const it = byKey.get(b.dataset.hdel); if (!it) return;
-      if (!confirm(`移入回收站：「${it.name}」（连带 *_assets，可还原）？`)) return;
+      const childWarn = (it.scene_children && it.scene_children.length)
+        ? `\n注意：该首页下有 ${it.scene_children.length} 个折叠的场景子页，它们不会随首页自动删除。`
+        : "";
+      if (!confirm(`移入回收站：「${it.name}」（连带 *_assets，可还原）？${childWarn}`)) return;
       try { const r = await apiPost("/api/actions/trash/move", { root_idx: it.root_idx, rel_path: it.rel_path }); updateTrashBadge(r.trash_count); toast("已移入回收站"); window.VRK_LOAD_HTML(true); }
       catch (e) { toast("失败: " + e.message); }
     }));
@@ -567,9 +591,20 @@
     renderHtmlEnhanced(window.VRK_STATE?.htmlItems || []);
   });
   $("btn-html-batch-clear").addEventListener("click", () => { cc.htmlSelected.clear(); renderHtmlEnhanced(window.VRK_STATE?.htmlItems || []); });
+  function countSelectedHtmlSceneChildren() {
+    const byKey = new Map((window.VRK_STATE?.htmlItems || []).map((it) => [`${it.root_idx}::${it.rel_path}`, it]));
+    let total = 0;
+    cc.htmlSelected.forEach((k) => {
+      const it = byKey.get(k);
+      if (it?.scene_children?.length) total += it.scene_children.length;
+    });
+    return total;
+  }
   $("btn-html-batch-move").addEventListener("click", () => {
     const items = Array.from(cc.htmlSelected).map((k) => { const [r, p] = k.split("::"); return { root_idx: Number(r), rel_path: p }; });
     if (!items.length) return;
+    const childCnt = countSelectedHtmlSceneChildren();
+    if (childCnt > 0 && !confirm(`所选首页共含 ${childCnt} 个折叠的场景子页，移动首页不会同步移动这些子页，确定继续选择目标目录吗？`)) return;
     window.VRK_PICK_DIR({
       title: `选择或新建归档目录（移动 ${items.length} 个 HTML 及 *_assets）`,
       rootIdx: items[0].root_idx,
@@ -584,7 +619,10 @@
   });
   $("btn-html-batch-trash").addEventListener("click", async () => {
     const items = Array.from(cc.htmlSelected).map((k) => { const [r, p] = k.split("::"); return { root_idx: Number(r), rel_path: p }; });
-    if (!items.length || !confirm(`确定将选中的 ${items.length} 个 HTML 移入回收站？`)) return;
+    if (!items.length) return;
+    const childCnt = countSelectedHtmlSceneChildren();
+    const childWarn = childCnt > 0 ? `\n注意：所选首页共含 ${childCnt} 个折叠的场景子页，它们不会随首页自动删除。` : "";
+    if (!confirm(`确定将选中的 ${items.length} 个 HTML 移入回收站？${childWarn}`)) return;
     try {
       const res = await apiPost("/api/actions/trash/move", { items });
       updateTrashBadge(res.trash_count); toast(`已移入回收站 ${res.trashed_count} 项`);
@@ -617,7 +655,7 @@
   $("ab-hide-archived").addEventListener("change", () => window.VRK_RENDER_VIS_DIRS && window.VRK_RENDER_VIS_DIRS());
 
   // ---------- File Organizer Tab ----------
-  async function loadFilesDir() {
+  async function loadFilesDir(forceTree = false) {
     const rootSel = $("fm-root");
     cc.fmRoot = Number(rootSel ? rootSel.value || 0 : 0);
     $("fm-tbody").innerHTML = `<tr><td colspan="7" class="empty"><span class="spinner"></span> 读取目录...</td></tr>`;
@@ -630,6 +668,7 @@
       renderBreadcrumb(res.rel_path || "");
       renderFilesTable();
       $("fm-info").textContent = res.truncated ? `前 ${cc.fmEntries.length}/${res.count} 项` : `共 ${res.count} 项`;
+      if (window.VRK_UX?.syncFmTreeActive) window.VRK_UX.syncFmTreeActive(Boolean(forceTree));
     } catch (e) { $("fm-tbody").innerHTML = `<tr><td colspan="7" class="empty">${esc(e.message)}</td></tr>`; }
   }
   function renderBreadcrumb(relPath) {
@@ -638,7 +677,7 @@
     let acc = "";
     parts.forEach((p) => { acc = acc ? `${acc}/${p}` : p; html += ` / <button class="fm-crumb" data-crumb="${esc(acc)}">${esc(p)}</button>`; });
     $("fm-breadcrumb").innerHTML = html;
-    $("fm-breadcrumb").querySelectorAll("[data-crumb]").forEach((b) => b.addEventListener("click", () => { cc.fmPath = b.dataset.crumb; loadFilesDir(); }));
+    $("fm-breadcrumb").querySelectorAll("[data-crumb]").forEach((b) => b.addEventListener("click", () => { cc.fmPath = b.dataset.crumb; loadFilesDir(false); }));
   }
   function renderFilesTable() {
     const q = ($("fm-search").value || "").trim().toLowerCase();
@@ -647,6 +686,8 @@
       const m = e.meta || {};
       return [e.name, m.alias, m.notes, ...(m.tags || [])].join(" ").toLowerCase().includes(q);
     });
+    const visRels = new Set(list.map((e) => e.rel_path));
+    Array.from(cc.fmSelected).forEach((p) => { if (!visRels.has(p)) cc.fmSelected.delete(p); });
     $("fm-batch-move").disabled = cc.fmSelected.size === 0;
     $("fm-batch-trash").disabled = cc.fmSelected.size === 0;
     if (!list.length) { $("fm-tbody").innerHTML = `<tr><td colspan="7" class="empty">目录为空或无匹配项</td></tr>`; return; }
@@ -677,43 +718,43 @@
       $("fm-batch-move").disabled = cc.fmSelected.size === 0;
       $("fm-batch-trash").disabled = cc.fmSelected.size === 0;
     }));
-    $("fm-tbody").querySelectorAll("[data-fenter]").forEach((b) => b.addEventListener("click", () => { cc.fmPath = b.dataset.fenter; loadFilesDir(); }));
+    $("fm-tbody").querySelectorAll("[data-fenter]").forEach((b) => b.addEventListener("click", () => { cc.fmPath = b.dataset.fenter; loadFilesDir(false); }));
     $("fm-tbody").querySelectorAll("[data-fprev]").forEach((b) => b.addEventListener("click", () => openPreview(cc.fmRoot, b.dataset.fprev)));
     $("fm-tbody").querySelectorAll("[data-fstar]").forEach((b) => b.addEventListener("click", () => {
       const it = byRel.get(b.dataset.fstar); if (!it) return;
-      toggleStar(cc.fmRoot, it.rel_path, Boolean(it.meta?.starred), loadFilesDir);
+      toggleStar(cc.fmRoot, it.rel_path, Boolean(it.meta?.starred), () => loadFilesDir(false));
     }));
     $("fm-tbody").querySelectorAll("[data-fmeta]").forEach((b) => b.addEventListener("click", () => {
       const it = byRel.get(b.dataset.fmeta); if (!it) return;
-      openMetaModal({ rootIdx: cc.fmRoot, relPath: it.rel_path, label: it.name, meta: it.meta, onSaved: loadFilesDir });
+      openMetaModal({ rootIdx: cc.fmRoot, relPath: it.rel_path, label: it.name, meta: it.meta, onSaved: () => loadFilesDir(false) });
     }));
     $("fm-tbody").querySelectorAll("[data-fren]").forEach((b) => b.addEventListener("click", async () => {
       const it = byRel.get(b.dataset.fren); if (!it) return;
       const nm = prompt("输入新名称：", it.name);
       if (!nm || nm.trim() === it.name) return;
-      try { await apiPost("/api/actions/fs/rename", { root_idx: cc.fmRoot, rel_path: it.rel_path, new_name: nm.trim() }); toast("已重命名"); loadFilesDir(); }
+      try { await apiPost("/api/actions/fs/rename", { root_idx: cc.fmRoot, rel_path: it.rel_path, new_name: nm.trim() }); toast("已重命名"); loadFilesDir(true); }
       catch (e) { toast("失败: " + e.message); }
     }));
     $("fm-tbody").querySelectorAll("[data-fdel]").forEach((b) => b.addEventListener("click", async () => {
       const it = byRel.get(b.dataset.fdel); if (!it) return;
       if (!confirm(`确定将「${it.name}」移入回收站？（可还原）`)) return;
-      try { const r = await apiPost("/api/actions/trash/move", { root_idx: cc.fmRoot, rel_path: it.rel_path }); updateTrashBadge(r.trash_count); toast("已移入回收站"); loadFilesDir(); }
+      try { const r = await apiPost("/api/actions/trash/move", { root_idx: cc.fmRoot, rel_path: it.rel_path }); updateTrashBadge(r.trash_count); toast("已移入回收站"); loadFilesDir(true); }
       catch (e) { toast("失败: " + e.message); }
     }));
   }
-  $("fm-root").addEventListener("change", () => { cc.fmPath = ""; loadFilesDir(); });
-  $("fm-up").addEventListener("click", () => { cc.fmPath = cc.fmParent || ""; loadFilesDir(); });
-  $("fm-refresh").addEventListener("click", loadFilesDir);
+  $("fm-root").addEventListener("change", () => { cc.fmPath = ""; loadFilesDir(false); });
+  $("fm-up").addEventListener("click", () => { cc.fmPath = cc.fmParent || ""; loadFilesDir(false); });
+  $("fm-refresh").addEventListener("click", () => loadFilesDir(true));
   $("fm-search").addEventListener("input", renderFilesTable);
   document.querySelectorAll("#fm-type-pills .filter-pill").forEach((b) => b.addEventListener("click", () => {
     cc.fmType = b.dataset.fmt;
     document.querySelectorAll("#fm-type-pills .filter-pill").forEach((x) => x.classList.toggle("active", x === b));
-    loadFilesDir();
+    loadFilesDir(false);
   }));
   $("fm-mkdir").addEventListener("click", async () => {
     const nm = prompt("输入新文件夹名称：");
     if (!nm || !nm.trim()) return;
-    try { await apiPost("/api/actions/fs/mkdir", { root_idx: cc.fmRoot, parent_path: cc.fmPath, name: nm.trim() }); toast("已创建文件夹"); loadFilesDir(); }
+    try { await apiPost("/api/actions/fs/mkdir", { root_idx: cc.fmRoot, parent_path: cc.fmPath, name: nm.trim() }); toast("已创建文件夹"); loadFilesDir(true); }
     catch (e) { toast("创建失败: " + e.message); }
   });
   $("fm-batch-move").addEventListener("click", () => {
@@ -727,8 +768,7 @@
         try {
           const r = await apiPost("/api/actions/fs/move", { items, dst_root_idx: dstRoot, dst_dir: dstDir });
           toast(`已移动 ${r.moved_count} 项` + (r.errors?.length ? `，失败 ${r.errors.length}` : ""));
-          loadFilesDir();
-          if (window.VRK_UX?.loadFmTree) window.VRK_UX.loadFmTree(true);
+          loadFilesDir(true);
         } catch (e) { toast("移动失败: " + e.message); }
       },
     });
@@ -738,16 +778,22 @@
     if (!confirm(`确定将选中的 ${items.length} 项移入回收站？（可还原）`)) return;
     try {
       const r = await apiPost("/api/actions/trash/move", { items });
-      updateTrashBadge(r.trash_count); toast(`已移入回收站 ${r.trashed_count} 项`); loadFilesDir();
+      updateTrashBadge(r.trash_count); toast(`已移入回收站 ${r.trashed_count} 项`); loadFilesDir(true);
     } catch (e) { toast("失败: " + e.message); }
   });
 
-  // Escape closes v0.6 modals/sheets
+  // Layered Escape closes only the topmost open modal/drawer
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape") return;
-    ["meta-backdrop", "preview-backdrop", "diff-backdrop", "exp-backdrop", "trash-backdrop"].forEach((id) => {
-      const el = $(id); if (el && el.classList.contains("open")) el.classList.remove("open");
-    });
+    if ($("cmdk-backdrop")?.classList.contains("open") || $("fft-backdrop")?.classList.contains("open")) return;
+    const order = ["meta-backdrop", "preview-backdrop", "diff-backdrop", "vis-tree-backdrop", "browse-modal", "exp-backdrop", "trash-backdrop"];
+    for (const id of order) {
+      const el = $(id);
+      if (el && el.classList.contains("open")) {
+        el.classList.remove("open");
+        return;
+      }
+    }
   });
 
   function refreshOverview() { if (window.VRK_LOAD_OVERVIEW) window.VRK_LOAD_OVERVIEW(); }
