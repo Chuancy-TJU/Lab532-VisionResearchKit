@@ -437,7 +437,9 @@
     state.abPairs=res.pairs||[]; state.abIndex=0;
     $("ab-stats").textContent = `匹配 ${res.count} 张 (A独有 ${res.unmatched_a} / B独有 ${res.unmatched_b})`;
     $("ab-scene").innerHTML = state.abPairs.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join("");
-    $("ab-tag-a").textContent="A: "+da.split("/").slice(-2).join("/"); $("ab-tag-b").textContent="B: "+db.split("/").slice(-2).join("/");
+    state.abLabelA = "A: "+da.split("/").slice(-2).join("/");
+    state.abLabelB = "B: "+db.split("/").slice(-2).join("/");
+    $("ab-tag-a").textContent = state.abLabelA; $("ab-tag-b").textContent = state.abLabelB;
     renderAbScene();
   }
   function renderAbScene() {
@@ -451,11 +453,27 @@
     const tx = state.abPanX || 0, ty = state.abPanY || 0;
     $("ab-viewport").style.transform=`translate(${tx}px, ${ty}px) scale(${zoom})`;
     $("ab-zoom-btn").textContent=`${zoom}×`;
-    if (state.abMode==="slider") {
+    const isRes = Boolean(window.VRK_PROD && window.VRK_PROD.isResidualActive && window.VRK_PROD.isResidualActive());
+    const sliderRow = $("ab-slider-row");
+    if (isRes) {
+      const gain = window.VRK_PROD.getResidualGain ? window.VRK_PROD.getResidualGain() : 5;
+      $("ab-divider").style.display="none";
+      if (sliderRow) sliderRow.style.display="none";
+      $("ab-tag-a").textContent=`残差 |A - B| ×${gain}`;
+      $("ab-tag-a").style.opacity="1";
+      $("ab-tag-b").style.opacity="0";
+      $("ab-mode-btn").textContent="模式: 残差";
+    } else if (state.abMode==="slider") {
+      if (state.abLabelA) $("ab-tag-a").textContent = state.abLabelA;
+      if (state.abLabelB) $("ab-tag-b").textContent = state.abLabelB;
       $("ab-layer-a").style.clipPath=`inset(0 ${100-state.abSplit}% 0 0)`; $("ab-divider").style.display="block"; $("ab-divider").style.left=`${state.abSplit}%`;
+      if (sliderRow) sliderRow.style.display="flex";
       $("ab-slider").value=String(state.abSplit); $("ab-mode-btn").textContent="模式: 拉杆"; $("ab-tag-a").style.opacity="1"; $("ab-tag-b").style.opacity="1";
     } else {
+      if (state.abLabelA) $("ab-tag-a").textContent = state.abLabelA;
+      if (state.abLabelB) $("ab-tag-b").textContent = state.abLabelB;
       $("ab-layer-a").style.clipPath=state.abShowA?"inset(0 0 0 0)":"inset(0 100% 0 0)"; $("ab-divider").style.display="none";
+      if (sliderRow) sliderRow.style.display="none";
       $("ab-mode-btn").textContent=state.abShowA?"模式: 闪切 (A)":"模式: 闪切 (B)"; $("ab-tag-a").style.opacity=state.abShowA?"1":"0.2"; $("ab-tag-b").style.opacity=state.abShowA?"0.2":"1";
     }
   }
@@ -482,6 +500,7 @@
   abViewport.addEventListener("dragstart", (ev) => ev.preventDefault());
   abViewport.addEventListener("pointerdown", (ev) => {
     if (window.VRK_UX && window.VRK_UX.handleAbPointerDown && window.VRK_UX.handleAbPointerDown(ev)) return;
+    if (window.VRK_PROD && window.VRK_PROD.isResidualActive && window.VRK_PROD.isResidualActive()) return;
     ev.preventDefault();
     if (state.abMode === "blink") { state.abShowA = !state.abShowA; applyAbView(); return; }
     abDragging = true;

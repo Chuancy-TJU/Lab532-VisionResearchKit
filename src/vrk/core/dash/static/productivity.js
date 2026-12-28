@@ -382,9 +382,10 @@
     const gainWrap = $("ab-gain-wrap");
     const btn = $("ab-residual-btn");
     if (!P.abResidualOn) {
-      if (imgR) imgR.style.display = "none";
+      if (imgR) { imgR.style.display = "none"; imgR.removeAttribute("src"); }
       if (gainWrap) gainWrap.style.display = "none";
       if (btn) btn.classList.remove("primary");
+      if (window.VRK_APPLY_AB_VIEW) window.VRK_APPLY_AB_VIEW();
       return;
     }
     const f = currentAbFiles();
@@ -393,6 +394,7 @@
     gainWrap.style.display = "inline-block";
     imgR.style.display = "block";
     imgR.src = `/api/ab/residual?root_a=${f.root_a}&path_a=${encodeURIComponent(f.path_a)}&root_b=${f.root_b}&path_b=${encodeURIComponent(f.path_b)}&gain=${P.abGain}&ev=${f.ev}&t=${Date.now()}`;
+    if (window.VRK_APPLY_AB_VIEW) window.VRK_APPLY_AB_VIEW();
   }
   if ($("ab-residual-btn")) $("ab-residual-btn").addEventListener("click", () => {
     P.abResidualOn = !P.abResidualOn;
@@ -460,9 +462,13 @@
       $("fft-body").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`;
     }
   }
+  function closeFftModal() {
+    if ($("fft-backdrop")) $("fft-backdrop").classList.remove("open");
+    if ($("fft-body")) $("fft-body").innerHTML = "";
+  }
   if ($("ab-fft-btn")) $("ab-fft-btn").addEventListener("click", () => openFftForRoi(0, 0, 1, 1));
-  if ($("fft-close")) $("fft-close").addEventListener("click", () => $("fft-backdrop").classList.remove("open"));
-  if ($("fft-backdrop")) $("fft-backdrop").addEventListener("click", (ev) => { if (ev.target === $("fft-backdrop")) $("fft-backdrop").classList.remove("open"); });
+  if ($("fft-close")) $("fft-close").addEventListener("click", closeFftModal);
+  if ($("fft-backdrop")) $("fft-backdrop").addEventListener("click", (ev) => { if (ev.target === $("fft-backdrop")) closeFftModal(); });
 
   // ---------- 5. Single-Node GPU Auto-Queue ----------
   function syncQueueWaitTmux() {
@@ -735,7 +741,7 @@
     }
     if (ev.key === "Escape") {
       if ($("cmdk-backdrop").classList.contains("open")) closeCmdk();
-      if ($("fft-backdrop").classList.contains("open")) $("fft-backdrop").classList.remove("open");
+      if ($("fft-backdrop").classList.contains("open")) closeFftModal();
     }
   });
 
@@ -745,6 +751,8 @@
     renderLogLines,
     renderCurves,
     openFftForRoi,
+    isResidualActive: () => P.abResidualOn,
+    getResidualGain: () => P.abGain,
     clearResidual: () => { if (P.abResidualOn) { P.abResidualOn = false; updateResidualOverlay(); } },
     onTab: (tab) => {
       if (tab === "queue") { syncQueueWaitTmux(); loadQueue(); }
