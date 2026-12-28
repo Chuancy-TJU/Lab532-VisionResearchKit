@@ -2,8 +2,9 @@
   const COLORS = ["#4c9aff","#ff6b6b","#2ecc71","#f5a623","#c084fc","#22d3ee","#fb7185","#a3e635"];
   const state = {
     overview:null, plugins:null, selectedRuns:new Set(), runMetricsCache:{},
-    htmlItems:[], visDirs:[], abPairs:[], abIndex:0, abMode:"slider", abShowA:true,
-    abSplit:50, abZoomIdx:0, abZooms:[1,2,3], abEv:0, activeLogRunId:null,
+    htmlItems:[], visDirs:[], abDirA:null, abDirB:null, abPairs:[], abIndex:0, abMode:"slider", abShowA:true,
+    abSplit:50, abZoomIdx:0, abZooms:[1,2,3,4,6], abPanX:0, abPanY:0, abEv:0, activeLogRunId:null,
+    abLabelA:"A", abLabelB:"B",
     chartData:null, activeTab:"overview",
     lastLedgerMd:"", lastTexlintMd:"", lastTexlintReport:null, lastTexlintFilter:"all",
     lastBenchMd:"",
@@ -386,7 +387,13 @@
   $("curve-svg").addEventListener("mouseleave", () => { $("chart-tooltip").style.display="none"; const cl=$("svg-cross"); if(cl) cl.setAttribute("visibility","hidden"); });
   $("curve-metric").addEventListener("change", renderCurves); $("curve-smooth").addEventListener("input", renderCurves); $("curve-logy").addEventListener("change", renderCurves);
   $("btn-curve-reload").addEventListener("click", fetchSelectedMetrics);
-  $("btn-clear-runs").addEventListener("click", () => { state.selectedRuns.clear(); if(state.overview) renderCurveRunPicker(state.overview.experiments); renderCurves(); });
+  $("btn-clear-runs").addEventListener("click", () => {
+    state.selectedRuns.clear();
+    if ($("curve-baseline")) $("curve-baseline").value = "";
+    if ($("curve-preset-sel")) $("curve-preset-sel").value = "";
+    if (state.overview) renderCurveRunPicker(state.overview.experiments);
+    renderCurves();
+  });
 
   // HTML Hub
   async function loadHtmlFiles(force) { try { const r = await apiGet(`/api/html_files?refresh=${force?1:0}`); state.htmlItems = r.items || []; renderHtmlTable(); } catch (e) { $("html-tbody").innerHTML = `<tr><td colspan="5" class="empty">加载失败: ${esc(e.message)}</td></tr>`; } }
@@ -398,31 +405,38 @@
   }
   $("html-search").addEventListener("input", renderHtmlTable); $("btn-html-refresh").addEventListener("click", () => loadHtmlFiles(true));
 
-  // A/B Quick Viewer
-  async function loadVisDirs(force) { try { const r = await apiGet(`/api/vis_dirs?refresh=${force?1:0}`); state.visDirs = r.items || []; renderVisDirOptions(); } catch (e) { $("ab-stats").textContent = "加载失败: "+e.message; } }
+  // A/B Quick Viewer (single source of truth: state.abDirA / state.abDirB / state.abMode)
+  function setAbDir(side, rootIdx, relDir, opts) {
+    const clean = String(relDir ?? "").replace(/^\/+|\/+$/g, "");
+    const obj = { rootIdx: Number(rootIdx || 0), relDir: clean };
+    if (side === "a") state.abDirA = obj;
+    else state.abDirB = obj;
+    if (window.VRK_UX && window.VRK_UX.syncAbChips) window.VRK_UX.syncAbChips();
+    if (opts && opts.autoLoad && state.abDirA && state.abDirB) loadAbPairs();
+  }
+  function setAbMode(mode) {
+    const m = (mode === "blink" || mode === "residual") ? mode : "slider";
+    if (m === "blink" && state.abMode === "blink") state.abShowA = !state.abShowA;
+    state.abMode = m;
+    applyAbView();
+  }
+  async function loadVisDirs(force) {
+    try {
+      const r = await apiGet(`/api/vis_dirs?refresh=${force?1:0}`);
+      state.visDirs = r.items || [];
+      renderVisDirOptions();
+    } catch (e) {
+      $("ab-stats").textContent = "加载失败: "+e.message;
+      toast("扫描结果目录失败: " + e.message);
+    }
+  }
   function renderVisDirOptions() {
-    const q=$("ab-filter").value.trim().toLowerCase();
-    const baseList = (window.VRK_CC && window.VRK_CC.filterVisDirs) ? window.VRK_CC.filterVisDirs(state.visDirs) : state.visDirs;
-    const f=baseList.filter((d)=>!q||d.rel_dir.toLowerCase().includes(q));
-    const opts=f.map((d)=>`<option value="${d.root_idx}::${esc(d.rel_dir)}">[${d.image_count}${d.has_modal_files?" · RAW/EVT":""}] ${esc(d.rel_dir)}</option>`).join("");
-    const pa=$("ab-dir-a").value, pb=$("ab-dir-b").value;
-    const keepExtra = (sel, prev) => {
-      if (prev && !Array.from(sel.options).some((o) => o.value === prev)) {
-        const [r, p] = prev.split("::");
-        sel.insertAdjacentHTML("beforeend", `<option value="${esc(prev)}">[目录] R${esc(r)}: ${esc(p)}</option>`);
-      }
-      if (prev) sel.value = prev;
-    };
-    $("ab-dir-a").innerHTML=opts; $("ab-dir-b").innerHTML=opts;
-    if (pa && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pa)) $("ab-dir-a").value=pa; else if (pa) keepExtra($("ab-dir-a"), pa);
-    if (pb && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pb)) $("ab-dir-b").value=pb; else if (pb) keepExtra($("ab-dir-b"), pb); else if (f.length>1) $("ab-dir-b").selectedIndex=1;
     if (window.VRK_UX && window.VRK_UX.syncAbChips) window.VRK_UX.syncAbChips();
   }
-  $("ab-filter").addEventListener("input", renderVisDirOptions); $("btn-vis-refresh").addEventListener("click", () => loadVisDirs(true));
+  $("btn-vis-refresh").addEventListener("click", () => loadVisDirs(true));
   $("btn-ab-to-qc").addEventListener("click", () => {
-    const va = $("ab-dir-a").value, vb = $("ab-dir-b").value;
-    if (va) { const [ra, da] = va.split("::"); $("qc-pred-root").value = ra; $("qc-pred-dir").value = da; }
-    if (vb) { const [rb, db] = vb.split("::"); $("qc-base-root").value = rb; $("qc-base-dir").value = db; }
+    if (state.abDirA) { $("qc-pred-root").value = String(state.abDirA.rootIdx); $("qc-pred-dir").value = state.abDirA.relDir; }
+    if (state.abDirB) { $("qc-base-root").value = String(state.abDirB.rootIdx); $("qc-base-dir").value = state.abDirB.relDir; }
     switchTab("qc"); toast("已带入 A/B 目录到动态质检");
   });
   function withEv(url) {
@@ -431,63 +445,81 @@
     return `${url}${sep}ev=${encodeURIComponent(state.abEv.toFixed(1))}`;
   }
   async function loadAbPairs() {
-    const va=$("ab-dir-a").value, vb=$("ab-dir-b").value; if (!va||!vb) return;
-    const [ra,da]=va.split("::"), [rb,db]=vb.split("::");
-    const res = await apiGet(`/api/compare_dirs?root_a=${ra}&dir_a=${encodeURIComponent(da)}&root_b=${rb}&dir_b=${encodeURIComponent(db)}`);
-    state.abPairs=res.pairs||[]; state.abIndex=0;
-    $("ab-stats").textContent = `匹配 ${res.count} 张 (A独有 ${res.unmatched_a} / B独有 ${res.unmatched_b})`;
-    $("ab-scene").innerHTML = state.abPairs.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join("");
-    state.abLabelA = "A: "+da.split("/").slice(-2).join("/");
-    state.abLabelB = "B: "+db.split("/").slice(-2).join("/");
-    $("ab-tag-a").textContent = state.abLabelA; $("ab-tag-b").textContent = state.abLabelB;
-    renderAbScene();
+    if (!state.abDirA || !state.abDirB) {
+      toast("请先选择 A 和 B 两个目录");
+      return;
+    }
+    const { rootIdx: ra, relDir: da } = state.abDirA;
+    const { rootIdx: rb, relDir: db } = state.abDirB;
+    $("ab-stats").textContent = "正在配对…";
+    try {
+      const res = await apiGet(`/api/compare_dirs?root_a=${ra}&dir_a=${encodeURIComponent(da)}&root_b=${rb}&dir_b=${encodeURIComponent(db)}`);
+      state.abPairs = res.pairs || []; state.abIndex = 0;
+      const fuzzyCnt = state.abPairs.filter((p) => p.fuzzy).length;
+      $("ab-stats").textContent = `匹配 ${res.count} 张${fuzzyCnt ? ` (含模糊 ${fuzzyCnt})` : ""} · A独有 ${res.unmatched_a} / B独有 ${res.unmatched_b}`;
+      $("ab-scene").innerHTML = state.abPairs.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join("");
+      state.abLabelA = "A: " + (da ? da.split("/").slice(-2).join("/") : "/");
+      state.abLabelB = "B: " + (db ? db.split("/").slice(-2).join("/") : "/");
+      $("ab-tag-a").textContent = state.abLabelA; $("ab-tag-b").textContent = state.abLabelB;
+      renderAbScene();
+    } catch (e) {
+      state.abPairs = [];
+      $("ab-stats").textContent = "配对失败: " + e.message;
+      $("ab-empty").style.display = "block";
+      $("ab-empty").textContent = "配对失败: " + e.message;
+      $("ab-viewport").style.display = "none";
+      toast("配对失败: " + e.message);
+    }
   }
   function renderAbScene() {
-    if (!state.abPairs.length) { $("ab-empty").style.display="block"; $("ab-empty").textContent="两个目录下未匹配到同名文件。"; $("ab-viewport").style.display="none"; return; }
+    if (!state.abPairs.length) { $("ab-empty").style.display="block"; $("ab-empty").textContent="两个目录下未匹配到可配对文件。"; $("ab-viewport").style.display="none"; return; }
     const p=state.abPairs[state.abIndex]; $("ab-scene").value=String(state.abIndex);
     $("ab-empty").style.display="none"; $("ab-viewport").style.display="inline-block";
-    $("ab-img-a").src = withEv(p.url_a); $("ab-img-b").src = withEv(p.url_b); applyAbView();
+    $("ab-img-a").src = withEv(p.url_a); $("ab-img-b").src = withEv(p.url_b);
+    if (window.VRK_PROD && window.VRK_PROD.syncResidual) window.VRK_PROD.syncResidual(state.abMode === "residual");
+    applyAbView();
   }
   function applyAbView() {
     const zoom=state.abZooms[state.abZoomIdx];
     const tx = state.abPanX || 0, ty = state.abPanY || 0;
     $("ab-viewport").style.transform=`translate(${tx}px, ${ty}px) scale(${zoom})`;
     $("ab-zoom-btn").textContent=`${zoom}×`;
-    const isRes = Boolean(window.VRK_PROD && window.VRK_PROD.isResidualActive && window.VRK_PROD.isResidualActive());
+    document.querySelectorAll("#ab-mode-seg [data-ab-mode]").forEach((b) => {
+      const act = b.dataset.abMode === state.abMode;
+      b.classList.toggle("active", act);
+      b.setAttribute("aria-pressed", act ? "true" : "false");
+    });
     const sliderRow = $("ab-slider-row");
-    if (isRes) {
-      const gain = window.VRK_PROD.getResidualGain ? window.VRK_PROD.getResidualGain() : 5;
+    if (state.abMode === "residual") {
+      const gain = window.VRK_PROD?.getResidualGain ? window.VRK_PROD.getResidualGain() : 5;
       $("ab-divider").style.display="none";
       if (sliderRow) sliderRow.style.display="none";
       $("ab-tag-a").textContent=`残差 |A - B| ×${gain}`;
       $("ab-tag-a").style.opacity="1";
       $("ab-tag-b").style.opacity="0";
-      $("ab-mode-btn").textContent="模式: 残差";
-    } else if (state.abMode==="slider") {
+    } else if (state.abMode === "slider") {
       if (state.abLabelA) $("ab-tag-a").textContent = state.abLabelA;
       if (state.abLabelB) $("ab-tag-b").textContent = state.abLabelB;
       $("ab-layer-a").style.clipPath=`inset(0 ${100-state.abSplit}% 0 0)`; $("ab-divider").style.display="block"; $("ab-divider").style.left=`${state.abSplit}%`;
       if (sliderRow) sliderRow.style.display="flex";
-      $("ab-slider").value=String(state.abSplit); $("ab-mode-btn").textContent="模式: 拉杆"; $("ab-tag-a").style.opacity="1"; $("ab-tag-b").style.opacity="1";
+      $("ab-slider").value=String(state.abSplit); $("ab-tag-a").style.opacity="1"; $("ab-tag-b").style.opacity="1";
     } else {
       if (state.abLabelA) $("ab-tag-a").textContent = state.abLabelA;
       if (state.abLabelB) $("ab-tag-b").textContent = state.abLabelB;
       $("ab-layer-a").style.clipPath=state.abShowA?"inset(0 0 0 0)":"inset(0 100% 0 0)"; $("ab-divider").style.display="none";
       if (sliderRow) sliderRow.style.display="none";
-      $("ab-mode-btn").textContent=state.abShowA?"模式: 闪切 (A)":"模式: 闪切 (B)"; $("ab-tag-a").style.opacity=state.abShowA?"1":"0.2"; $("ab-tag-b").style.opacity=state.abShowA?"0.2":"1";
+      $("ab-tag-a").style.opacity=state.abShowA?"1":"0.2"; $("ab-tag-b").style.opacity=state.abShowA?"0.2":"1";
     }
+    if (window.VRK_PROD && window.VRK_PROD.syncResidual) window.VRK_PROD.syncResidual(state.abMode === "residual");
   }
-  state.abZooms = [1, 2, 3, 4, 6];
-  state.abPanX = 0; state.abPanY = 0;
   $("btn-ab-load").addEventListener("click", loadAbPairs);
-  $("ab-scene").addEventListener("change", () => { state.abIndex=parseInt($("ab-scene").value,10)||0; renderAbScene(); });
-  $("ab-prev").addEventListener("click", () => { if(!state.abPairs.length) return; state.abIndex=(state.abIndex-1+state.abPairs.length)%state.abPairs.length; renderAbScene(); });
-  $("ab-next").addEventListener("click", () => { if(!state.abPairs.length) return; state.abIndex=(state.abIndex+1)%state.abPairs.length; renderAbScene(); });
+  $("ab-scene").addEventListener("change", () => { state.abIndex=parseInt($("ab-scene").value,10)||0; if(window.VRK_UX?.exitAbTools) window.VRK_UX.exitAbTools(); renderAbScene(); });
+  $("ab-prev").addEventListener("click", () => { if(!state.abPairs.length) return; state.abIndex=(state.abIndex-1+state.abPairs.length)%state.abPairs.length; if(window.VRK_UX?.exitAbTools) window.VRK_UX.exitAbTools(); renderAbScene(); });
+  $("ab-next").addEventListener("click", () => { if(!state.abPairs.length) return; state.abIndex=(state.abIndex+1)%state.abPairs.length; if(window.VRK_UX?.exitAbTools) window.VRK_UX.exitAbTools(); renderAbScene(); });
   $("ab-ev").addEventListener("input", () => { state.abEv=parseFloat($("ab-ev").value); $("ab-ev-val").textContent=state.abEv.toFixed(1); });
   $("ab-ev").addEventListener("change", renderAbScene);
-  $("ab-slider").addEventListener("input", () => { if(window.VRK_PROD?.clearResidual) window.VRK_PROD.clearResidual(); state.abMode="slider"; state.abSplit=parseFloat($("ab-slider").value); applyAbView(); });
-  $("ab-mode-btn").addEventListener("click", () => { if(window.VRK_PROD?.clearResidual) window.VRK_PROD.clearResidual(); state.abMode=state.abMode==="slider"?"blink":"slider"; applyAbView(); });
-  $("ab-blink-btn").addEventListener("click", () => { if(window.VRK_PROD?.clearResidual) window.VRK_PROD.clearResidual(); state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); });
+  $("ab-slider").addEventListener("input", () => { state.abMode="slider"; state.abSplit=parseFloat($("ab-slider").value); applyAbView(); });
+  document.querySelectorAll("#ab-mode-seg [data-ab-mode]").forEach((btn) => btn.addEventListener("click", () => setAbMode(btn.dataset.abMode)));
   $("ab-zoom-btn").addEventListener("click", () => { state.abZoomIdx=(state.abZoomIdx+1)%state.abZooms.length; if(state.abZooms[state.abZoomIdx]===1){ state.abPanX=0; state.abPanY=0; } applyAbView(); });
   $("ab-pixel").addEventListener("change", () => $("ab-viewport").classList.toggle("pixelated", $("ab-pixel").checked));
   let abDragging = false;
@@ -500,7 +532,7 @@
   abViewport.addEventListener("dragstart", (ev) => ev.preventDefault());
   abViewport.addEventListener("pointerdown", (ev) => {
     if (window.VRK_UX && window.VRK_UX.handleAbPointerDown && window.VRK_UX.handleAbPointerDown(ev)) return;
-    if (window.VRK_PROD && window.VRK_PROD.isResidualActive && window.VRK_PROD.isResidualActive()) return;
+    if (state.abMode === "residual") return;
     ev.preventDefault();
     if (state.abMode === "blink") { state.abShowA = !state.abShowA; applyAbView(); return; }
     abDragging = true;
@@ -516,7 +548,7 @@
     abDragging = false;
     if (window.VRK_UX && window.VRK_UX.handleAbPointerUp) window.VRK_UX.handleAbPointerUp(ev);
   }));
-  document.addEventListener("keydown", (ev) => { if(state.activeTab!=="ab"||["INPUT","SELECT","TEXTAREA"].includes(ev.target.tagName)) return; if(ev.code==="Space"){ ev.preventDefault(); if(window.VRK_PROD?.clearResidual) window.VRK_PROD.clearResidual(); state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); } if(ev.code==="ArrowLeft") $("ab-prev").click(); if(ev.code==="ArrowRight") $("ab-next").click(); });
+  document.addEventListener("keydown", (ev) => { if(state.activeTab!=="ab"||["INPUT","SELECT","TEXTAREA"].includes(ev.target.tagName)) return; if(ev.code==="Space"){ ev.preventDefault(); setAbMode("blink"); } if(ev.code==="ArrowLeft") $("ab-prev").click(); if(ev.code==="ArrowRight") $("ab-next").click(); });
 
   // Shared Directory / File Picker Modal
   async function loadPickerDir() {
@@ -538,7 +570,19 @@
     const q = $("bm-filter").value.trim().toLowerCase();
     const list = state.picker.entries.filter((e) => !q || e.name.toLowerCase().includes(q));
     if (!list.length) { $("bm-list").innerHTML = `<div class="empty">目录为空或无匹配项</div>`; return; }
-    $("bm-list").innerHTML = list.map((e, i) => `<div class="picker-item ${e.is_dir?"dir":""}" data-pidx="${i}"><span>${e.is_dir?"📁 ":"📄 "}${esc(e.name)}</span><span class="muted">${e.is_dir?"进入":(e.size_kb+" KB")}</span></div>`).join("");
+    const allowPickDir = state.picker.kind !== "file";
+    $("bm-list").innerHTML = list.map((e, i) => {
+      if (e.is_dir) {
+        const pickBtn = allowPickDir ? `<button class="btn sm primary" data-pselect-dir="${i}">选此目录</button>` : "";
+        return `<div class="picker-item dir" data-pidx="${i}"><span>📁 ${esc(e.name)}</span><span style="display:flex;gap:8px;align-items:center;"><span class="muted">进入</span>${pickBtn}</span></div>`;
+      }
+      return `<div class="picker-item" data-pidx="${i}"><span>📄 ${esc(e.name)}</span><span class="muted">${e.size_kb} KB</span></div>`;
+    }).join("");
+    $("bm-list").querySelectorAll("[data-pselect-dir]").forEach((btn) => btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const entry = list[Number(btn.dataset.pselectDir)];
+      if (entry) applyPickerSelection(entry.rel_path);
+    }));
     $("bm-list").querySelectorAll(".picker-item").forEach((el) => el.addEventListener("click", () => {
       const entry = list[Number(el.dataset.pidx)];
       if (entry.is_dir) { state.picker.relPath = entry.rel_path; $("bm-filter").value = ""; loadPickerDir(); }
@@ -902,6 +946,8 @@
   window.VRK_OPEN_LOG_TAIL = openLogTail;
   window.VRK_OPEN_TMUX_PANE = openTmuxPane;
   window.VRK_LOAD_AB_PAIRS = loadAbPairs;
+  window.VRK_SET_AB_DIR = setAbDir;
+  window.VRK_SET_AB_MODE = setAbMode;
   window.VRK_APPLY_AB_VIEW = applyAbView;
   window.VRK_LOAD_VIS_DIRS = loadVisDirs;
   window.VRK_OPEN_CURVE = (id) => { state.selectedRuns.add(id); switchTab("curves"); renderCurveRunPicker(state.overview.experiments); fetchSelectedMetrics(); };

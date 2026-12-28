@@ -11,7 +11,7 @@ import urllib.request
 from vrk.config import KitConfig
 from vrk.core.dash.collectors import discover_html_files, invalidate_discovery_caches, pair_vis_dirs
 from vrk.core.dash.server import create_server
-from vrk.core.dash.workspace_ops import WorkspaceMetaStore
+from vrk.core.dash.workspace_ops import WorkspaceMetaStore, inspect_experiment
 
 
 class TestUxHierarchyBackend(unittest.TestCase):
@@ -112,8 +112,33 @@ class TestUxHierarchyBackend(unittest.TestCase):
                 st, raw = _call("/api/actions/lq/delete", "POST", {"id": saved[0]["id"]})
                 self.assertEqual(st, 200)
                 self.assertEqual(json.loads(raw.decode("utf-8"))["lq_refs"], [])
+
+                # Root dir comparison (dir_a="") must be allowed
+                (root / "sample_01.png").write_bytes(b"png")
+                st, raw = _call("/api/compare_dirs?root_a=0&dir_a=&root_b=0&dir_b=data%2Fval_lq")
+                self.assertEqual(st, 200)
+                self.assertEqual(json.loads(raw.decode("utf-8"))["count"], 0)
             finally:
                 srv.shutdown()
+                srv.server_close()
+
+    def test_inspect_experiment_sorts_vis_subdirs_by_iter_desc(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            exp = root / "experiments" / "ExpSort"
+            for name in ("iter_20000", "iter_100000", "iter_200000", "iter_80000"):
+                d = exp / "visualization" / "ds" / name
+                d.mkdir(parents=True)
+                (d / "001.png").write_bytes(b"png")
+
+            cfg = KitConfig(roots=[str(root)], host="127.0.0.1", port=0)
+            srv = create_server(cfg, meta_path=root / "m.json", notify_path=root / "n.json", queue_path=root / "q.json")
+            try:
+                code, detail = inspect_experiment(srv.dash_state, 0, "experiments/ExpSort")
+                self.assertEqual(code, 200)
+                names = [x["name"].split("/")[-1] for x in detail["vis_subdirs"]]
+                self.assertEqual(names, ["iter_200000", "iter_100000", "iter_80000", "iter_20000"])
+            finally:
                 srv.server_close()
 
 

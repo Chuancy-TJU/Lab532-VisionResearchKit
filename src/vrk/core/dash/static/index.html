@@ -246,18 +246,14 @@
       </div>
       <div class="controls-row lq-bar">
         <span class="lq-tag">LQ 输入基准</span>
-        <button class="btn sm" id="btn-ab-pick-lq" title="选择任意文件夹作为 LQ / 网络输入基准目录（可设为 B 侧对比）">选择 LQ 文件夹…</button>
-        <select id="ab-lq-select" style="min-width:190px;max-width:300px;" title="已收藏的常用 LQ 输入目录"><option value="">常用 LQ 预设…</option></select>
-        <button class="btn sm ok" id="btn-ab-vs-lq" title="将所选 LQ 目录填入 B 侧并立即与 A 配对对比">A vs LQ</button>
+        <button class="btn sm" id="btn-ab-pick-lq" title="选择任意文件夹作为 LQ / 网络输入基准目录（立即设为 B 侧并配对）">选择 LQ 文件夹…</button>
+        <select id="ab-lq-select" style="min-width:190px;max-width:300px;" title="选择已收藏的常用 LQ 输入目录（选中即填入 B 并自动配对）"><option value="">常用 LQ 预设…</option></select>
         <button class="btn sm" id="btn-ab-save-lq" title="将当前 B 侧目录收藏为常用 LQ 预设（保存在 workspace_meta.json）">📌 收藏 B 为 LQ</button>
         <button class="btn sm danger" id="btn-ab-del-lq" title="删除选中的常用 LQ 预设">删</button>
         <span style="flex:1;"></span>
         <label id="ab-iter-wrap" class="mono" style="font-size:var(--text-caption);display:none;">切 iter: <select id="ab-iter-sel"></select></label>
       </div>
       <div class="controls-row">
-        <input type="search" id="ab-filter" placeholder="过滤目录..." style="width:140px;display:none;">
-        <select id="ab-dir-a" style="display:none;"></select>
-        <select id="ab-dir-b" style="display:none;"></select>
         <button class="btn" id="btn-vis-refresh" title="跳过缓存，重新扫描包含图像或 RAW/Event 的结果目录">重扫目录</button>
         <button class="btn primary" id="btn-ab-load" title="按文件名/stem/模糊规则自动配对 A 与 B 目录中的样本">配对加载</button>
         <button class="btn" id="btn-ab-export" title="调用 vrk.core.viz 导出可分享的离线 A/B 对比 HTML 网页">导出离线分享网页</button>
@@ -272,13 +268,15 @@
         <label class="mono" style="font-size:12px;" title="曝光补偿（-3 至 +3 EV，每档 2 倍亮度），仅对实时预览生效">EV <input type="range" id="ab-ev" min="-3" max="3" step="0.5" value="0" style="width:90px;vertical-align:middle;"> <span id="ab-ev-val">0.0</span></label>
         <span id="ab-stats" class="muted mono"></span>
         <span style="flex:1;"></span>
-        <button class="btn" id="ab-mode-btn" title="在「拉杆分屏」与「整图闪切」之间切换">模式: 拉杆</button>
-        <button class="btn" id="ab-blink-btn" title="切换为整图闪切并在 A/B 间原地翻转（快捷键 Space）">闪切 (Space)</button>
-        <button class="btn" id="ab-pan-toggle" title="放大后切换为抓手拖动平移画面（也可随时按住 Shift 拖动）">抓手平移</button>
-        <button class="btn" id="ab-residual-btn" title="切换为 |A - B| × Gain Inferno 残差热力图模式">残差热力图</button>
+        <div class="sub-tabs" id="ab-mode-seg" style="margin-bottom:0;">
+          <button class="sub-tab-btn active" data-ab-mode="slider" title="拉杆分屏对比 A 与 B">拉杆</button>
+          <button class="sub-tab-btn" data-ab-mode="blink" title="原地交替闪烁 A/B（快捷键 Space）">闪切 (Space)</button>
+          <button class="sub-tab-btn" data-ab-mode="residual" title="显示 |A - B| × Gain Inferno 残差热力图">残差热力图</button>
+        </div>
         <label class="mono" id="ab-gain-wrap" style="font-size:12px;display:none;" title="残差热力图放大倍数">×<input type="range" id="ab-gain" min="1" max="20" step="1" value="5" style="width:74px;vertical-align:middle;"> <span id="ab-gain-val">5</span></label>
+        <button class="btn" id="ab-pan-toggle" title="放大后切换为抓手拖动平移画面（也可随时按住 Shift 拖动，Esc 退出）">抓手平移</button>
         <button class="btn" id="ab-probe-toggle" title="悬停图像时显示精确坐标、RGB/RAW 数值与差值探针">像素探针</button>
-        <button class="btn" id="ab-roi-fft-btn" title="开启后在图上拖拽框选 ROI 计算局部 2D FFT 频谱">框选 ROI FFT</button>
+        <button class="btn" id="ab-roi-fft-btn" title="开启后在图上拖拽框选 ROI 计算局部 2D FFT 频谱（Esc 退出）">框选 ROI FFT</button>
         <button class="btn" id="ab-fft-btn" title="计算全图 2D FFT 频谱对比">全图 FFT</button>
         <button class="btn" id="ab-zoom-btn" title="循环切换放大倍率：1× / 2× / 3× / 4× / 6×（也可 Ctrl+滚轮缩放）">1×</button>
         <button class="btn sm" id="ab-reset-view" title="重置缩放和平移偏移">重置视图</button>

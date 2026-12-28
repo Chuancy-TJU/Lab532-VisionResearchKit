@@ -176,6 +176,11 @@
     $("global-root-filter").addEventListener("change", () => {
       UX.globalRoot = $("global-root-filter").value || "all";
       localStorage.setItem(LS_GLOBAL_ROOT, UX.globalRoot);
+      if (UX.globalRoot !== "all" && $("fm-root")) {
+        $("fm-root").value = UX.globalRoot;
+        if (window.VRK_CC?.setFmPath) window.VRK_CC.setFmPath("");
+        if (S()?.activeTab === "files") loadFmTree(false);
+      }
       if (S()?.overview && window.VRK_CC?.renderExperiments) window.VRK_CC.renderExperiments(S().overview);
       if (S()?.overview) renderCurveRunPicker(S().overview.experiments || []);
       if (S()?.htmlItems?.length && H()?.renderHtmlTable) H().renderHtmlTable();
@@ -246,30 +251,31 @@
     const idx = val.indexOf("::");
     return { rootIdx: Number(val.slice(0, idx)), relDir: val.slice(idx + 2) };
   }
-  function setAbDirValue(side, rootIdx, relDir) {
-    const sel = $(side === "a" ? "ab-dir-a" : "ab-dir-b");
-    if (!sel) return;
-    const val = `${Number(rootIdx)}::${String(relDir || "").replace(/^\/+|\/+$/g, "")}`;
-    if (!Array.from(sel.options).some((o) => o.value === val)) {
-      const opt = document.createElement("option");
-      opt.value = val;
-      opt.textContent = `[目录] R${rootIdx}: ${relDir}`;
-      sel.appendChild(opt);
+  function setAbDirValue(side, rootIdx, relDir, autoLoad = false) {
+    if (window.VRK_SET_AB_DIR) {
+      window.VRK_SET_AB_DIR(side, rootIdx, relDir, { autoLoad });
+      return;
     }
-    sel.value = val;
+    const st = S();
+    if (!st) return;
+    const obj = { rootIdx: Number(rootIdx || 0), relDir: String(relDir ?? "").replace(/^\/+|\/+$/g, "") };
+    if (side === "a") st.abDirA = obj; else st.abDirB = obj;
     syncAbChips();
+  }
+  function getAbDir(side) {
+    const st = S();
+    return st ? (side === "a" ? st.abDirA : st.abDirB) : null;
   }
   function syncAbChips() {
     const showChip = (side) => {
       const el = $(`ab-chip-${side}`);
-      const sel = $(`ab-dir-${side}`);
-      if (!el || !sel) return;
-      const p = parseAbVal(sel.value);
+      if (!el) return;
+      const p = getAbDir(side);
       if (!p) { el.textContent = "未选择"; el.title = ""; return; }
-      const parts = p.relDir.split("/").filter(Boolean);
-      const short = parts.length > 3 ? `…/${parts.slice(-3).join("/")}` : p.relDir;
+      const parts = p.relDir ? p.relDir.split("/").filter(Boolean) : [];
+      const short = !parts.length ? "/ (根目录)" : (parts.length > 3 ? `…/${parts.slice(-3).join("/")}` : p.relDir);
       el.textContent = `${rootLabel(p.rootIdx).split(" · ")[0]}: ${short}`;
-      el.title = `${rootLabel(p.rootIdx)} / ${p.relDir}`;
+      el.title = `${rootLabel(p.rootIdx)} / ${p.relDir || "/"}`;
     };
     showChip("a");
     showChip("b");
@@ -280,7 +286,7 @@
     const wrap = $("ab-iter-wrap");
     const sel = $("ab-iter-sel");
     if (!wrap || !sel) return;
-    const pa = parseAbVal($("ab-dir-a")?.value || "");
+    const pa = getAbDir("a");
     if (!pa || !/\/iter_\d+$/i.test(pa.relDir)) { wrap.style.display = "none"; return; }
     const baseParent = dirParent(pa.relDir);
     const siblings = (S()?.visDirs || [])
@@ -301,8 +307,7 @@
   if ($("ab-iter-sel")) $("ab-iter-sel").addEventListener("change", () => {
     const p = parseAbVal($("ab-iter-sel").value);
     if (!p) return;
-    setAbDirValue("a", p.rootIdx, p.relDir);
-    if ($("ab-dir-b")?.value && window.VRK_LOAD_AB_PAIRS) window.VRK_LOAD_AB_PAIRS();
+    setAbDirValue("a", p.rootIdx, p.relDir, true);
   });
 
   function renderVisTreeModal() {
@@ -356,10 +361,9 @@
     body.querySelectorAll("[data-vt-pick]").forEach((el) => el.addEventListener("click", () => {
       const p = parseAbVal(el.dataset.vtPick);
       if (!p) return;
-      setAbDirValue(UX.vtSide, p.rootIdx, p.relDir);
+      setAbDirValue(UX.vtSide, p.rootIdx, p.relDir, true);
       $("vis-tree-backdrop").classList.remove("open");
       toast(`已设为 ${UX.vtSide.toUpperCase()} 目录`);
-      if ($("ab-dir-a").value && $("ab-dir-b").value && window.VRK_LOAD_AB_PAIRS) window.VRK_LOAD_AB_PAIRS();
     }));
   }
   function openVisTree(side) {
@@ -393,33 +397,33 @@
     window.VRK_PICK_DIR({
       title: `任意选择目录 ${UX.vtSide.toUpperCase()}（含 data/）`,
       rootIdx: UX.globalRoot !== "all" ? Number(UX.globalRoot) : 0,
-      onPick: (rIdx, rel) => {
-        setAbDirValue(UX.vtSide, rIdx, rel);
-        if ($("ab-dir-a").value && $("ab-dir-b").value && window.VRK_LOAD_AB_PAIRS) window.VRK_LOAD_AB_PAIRS();
-      },
+      onPick: (rIdx, rel) => setAbDirValue(UX.vtSide, rIdx, rel, true),
     });
   });
 
   if ($("btn-ab-browse-a")) $("btn-ab-browse-a").addEventListener("click", () => window.VRK_PICK_DIR({
     title: "选择任意目录作为 A",
-    rootIdx: parseAbVal($("ab-dir-a").value)?.rootIdx ?? (UX.globalRoot !== "all" ? Number(UX.globalRoot) : 0),
-    onPick: (rIdx, rel) => { setAbDirValue("a", rIdx, rel); if ($("ab-dir-b").value) window.VRK_LOAD_AB_PAIRS(); },
+    rootIdx: getAbDir("a")?.rootIdx ?? (UX.globalRoot !== "all" ? Number(UX.globalRoot) : 0),
+    relPath: getAbDir("a") ? dirParent(getAbDir("a").relDir) : "",
+    onPick: (rIdx, rel) => setAbDirValue("a", rIdx, rel, true),
   }));
   if ($("btn-ab-browse-b")) $("btn-ab-browse-b").addEventListener("click", () => window.VRK_PICK_DIR({
     title: "选择任意目录作为 B / LQ",
-    rootIdx: parseAbVal($("ab-dir-b").value)?.rootIdx ?? (UX.globalRoot !== "all" ? Number(UX.globalRoot) : 0),
-    onPick: (rIdx, rel) => { setAbDirValue("b", rIdx, rel); if ($("ab-dir-a").value) window.VRK_LOAD_AB_PAIRS(); },
+    rootIdx: getAbDir("b")?.rootIdx ?? (UX.globalRoot !== "all" ? Number(UX.globalRoot) : 0),
+    relPath: getAbDir("b") ? dirParent(getAbDir("b").relDir) : "",
+    onPick: (rIdx, rel) => setAbDirValue("b", rIdx, rel, true),
   }));
   if ($("btn-ab-swap")) $("btn-ab-swap").addEventListener("click", () => {
-    const va = $("ab-dir-a").value, vb = $("ab-dir-b").value;
-    const pa = parseAbVal(va), pb = parseAbVal(vb);
-    if (!pa || !pb) return;
-    setAbDirValue("a", pb.rootIdx, pb.relDir);
-    setAbDirValue("b", pa.rootIdx, pa.relDir);
-    if (window.VRK_LOAD_AB_PAIRS) window.VRK_LOAD_AB_PAIRS();
+    const pa = getAbDir("a"), pb = getAbDir("b");
+    if (!pa && !pb) return;
+    const st = S();
+    st.abDirA = pb ? { ...pb } : null;
+    st.abDirB = pa ? { ...pa } : null;
+    syncAbChips();
+    if (st.abDirA && st.abDirB && window.VRK_LOAD_AB_PAIRS) window.VRK_LOAD_AB_PAIRS();
   });
 
-  // Saved LQ presets
+  // Saved LQ presets (single flow: picking dropdown or folder immediately updates B and pairs)
   function renderLqRefs(refs) {
     const sel = $("ab-lq-select");
     if (!sel) return;
@@ -430,25 +434,31 @@
     if (prev && list.some((r) => r.id === prev)) sel.value = prev;
   }
   if ($("ab-lq-select")) $("ab-lq-select").addEventListener("change", () => {
-    localStorage.setItem(LS_LAST_LQ, $("ab-lq-select").value || "");
+    const sel = $("ab-lq-select");
+    localStorage.setItem(LS_LAST_LQ, sel.value || "");
+    const opt = sel.selectedOptions?.[0];
+    if (opt && opt.dataset.rel !== undefined && opt.value) {
+      setAbDirValue("b", Number(opt.dataset.root), opt.dataset.rel, true);
+      if (!getAbDir("a")) toast("已加载常用 LQ 到 B 侧，请再选择 A 侧输出");
+    }
   });
   if ($("btn-ab-pick-lq")) $("btn-ab-pick-lq").addEventListener("click", () => {
-    const curB = parseAbVal($("ab-dir-b").value);
+    const curB = getAbDir("b");
     window.VRK_PICK_DIR({
       title: "选择 LQ / 网络输入基准文件夹",
       rootIdx: curB?.rootIdx ?? (UX.globalRoot !== "all" ? Number(UX.globalRoot) : 0),
       relPath: curB ? dirParent(curB.relDir) : "",
-      onPick: async (rIdx, rel) => {
-        setAbDirValue("b", rIdx, rel);
+      onPick: (rIdx, rel) => {
+        if ($("ab-lq-select")) $("ab-lq-select").value = "";
+        setAbDirValue("b", rIdx, rel, true);
         toast(`已将 B 设为 LQ: ${rel.split("/").pop() || "/"}`);
-        if ($("ab-dir-a").value && window.VRK_LOAD_AB_PAIRS) window.VRK_LOAD_AB_PAIRS();
       },
     });
   });
   if ($("btn-ab-save-lq")) $("btn-ab-save-lq").addEventListener("click", async () => {
-    const pb = parseAbVal($("ab-dir-b").value);
+    const pb = getAbDir("b");
     if (!pb) { toast("请先在 B 侧选好 LQ 文件夹"); return; }
-    const defLabel = pb.relDir.split("/").slice(-2).join("/") || pb.relDir;
+    const defLabel = pb.relDir ? (pb.relDir.split("/").slice(-2).join("/") || pb.relDir) : rootLabel(pb.rootIdx);
     const label = prompt("请输入该 LQ 输入目录的展示名称：", defLabel);
     if (!label || !label.trim()) return;
     try {
@@ -460,41 +470,48 @@
       toast("已收藏常用 LQ 文件夹");
     } catch (e) { toast("收藏失败: " + e.message); }
   });
-  if ($("btn-ab-vs-lq")) $("btn-ab-vs-lq").addEventListener("click", () => {
-    const sel = $("ab-lq-select");
-    const opt = sel?.selectedOptions?.[0];
-    if (!opt || !opt.dataset.rel) {
-      $("btn-ab-pick-lq")?.click();
-      return;
-    }
-    setAbDirValue("b", Number(opt.dataset.root), opt.dataset.rel);
-    if ($("ab-dir-a").value && window.VRK_LOAD_AB_PAIRS) window.VRK_LOAD_AB_PAIRS();
-    else toast("已加载 LQ 到 B 侧，请再选择 A 侧模型输出");
-  });
   if ($("btn-ab-del-lq")) $("btn-ab-del-lq").addEventListener("click", async () => {
     const id = $("ab-lq-select")?.value;
     if (!id) { toast("请先选择要删除的 LQ 预设"); return; }
     try {
       const res = await apiPost("/api/actions/lq/delete", { id });
       if (S()?.overview) S().overview.lq_refs = res.lq_refs;
+      localStorage.removeItem(LS_LAST_LQ);
       renderLqRefs(res.lq_refs);
       toast("已删除 LQ 预设");
     } catch (e) { toast("删除失败: " + e.message); }
   });
 
+  function openAbDir(side, rootIdx, relDir) {
+    window.VRK_SWITCH_TAB("ab");
+    setAbDirValue(side, rootIdx, relDir, true);
+  }
   function openAbVsLq(rootIdx, relDir) {
     window.VRK_SWITCH_TAB("ab");
-    setAbDirValue("a", rootIdx, relDir);
+    setAbDirValue("a", rootIdx, relDir, false);
     const sel = $("ab-lq-select");
     const opt = sel?.selectedOptions?.[0];
-    if (opt && opt.dataset.rel) {
-      setAbDirValue("b", Number(opt.dataset.root), opt.dataset.rel);
-      if (window.VRK_LOAD_AB_PAIRS) window.VRK_LOAD_AB_PAIRS();
+    if (opt && opt.value && opt.dataset.rel !== undefined) {
+      setAbDirValue("b", Number(opt.dataset.root), opt.dataset.rel, true);
       toast("已加载实验输出 vs 常用 LQ");
     } else {
       toast("已将实验输出填入 A，请点「选择 LQ 文件夹」");
     }
   }
+
+  function exitAbTools() {
+    UX.roiMode = false; UX.roiDragging = false;
+    UX.panMode = false; UX.panning = false;
+    $("ab-roi-fft-btn")?.classList.remove("primary");
+    $("ab-pan-toggle")?.classList.remove("primary");
+    if ($("ab-roi-box")) $("ab-roi-box").style.display = "none";
+    syncAbCursor();
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && (UX.roiMode || UX.panMode)) {
+      exitAbTools();
+    }
+  });
 
   // ---------- 5. A/B Pan, Ctrl+Wheel Zoom & Drag-Box ROI 2D FFT ----------
   function syncAbCursor() {
@@ -670,7 +687,9 @@
     renderCurveRunPicker,
     syncAbChips,
     renderLqRefs,
+    openAbDir,
     openAbVsLq,
+    exitAbTools,
     loadFmTree,
     syncQueueFromExp,
     handleAbPointerDown,

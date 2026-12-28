@@ -825,15 +825,28 @@ def inspect_experiment(state: Any, root_idx: int, exp_rel_dir: str) -> Tuple[int
     vis_root = exp_dir / "visualization"
     if vis_root.is_dir():
         root = state.roots[root_idx]
-        for sub in sorted(p for p in vis_root.rglob("*") if p.is_dir()):
+        found_vis: List[Tuple[int, float, str, Dict[str, Any]]] = []
+        for sub in (p for p in vis_root.rglob("*") if p.is_dir()):
             if any(f.is_file() and f.suffix.lower() in (_IMAGE_EXTS | _MODAL_EXTS) for f in sub.iterdir()):
-                vis_subdirs.append({
-                    "root_idx": root_idx,
-                    "rel_dir": sub.resolve().relative_to(root).as_posix(),
-                    "name": sub.relative_to(vis_root).as_posix(),
-                })
-                if len(vis_subdirs) >= 30:
-                    break
+                m_it = re.search(r"iter_(\d+)$", sub.name, re.IGNORECASE)
+                iter_num = int(m_it.group(1)) if m_it else -1
+                try:
+                    mtime = sub.stat().st_mtime
+                except OSError:
+                    mtime = 0.0
+                rel_name = sub.relative_to(vis_root).as_posix()
+                found_vis.append((
+                    iter_num,
+                    mtime,
+                    rel_name,
+                    {
+                        "root_idx": root_idx,
+                        "rel_dir": sub.resolve().relative_to(root).as_posix(),
+                        "name": rel_name,
+                    },
+                ))
+        found_vis.sort(key=lambda t: (-t[0], -t[1], t[2]))
+        vis_subdirs = [t[3] for t in found_vis[:30]]
 
     running_name = _is_running_experiment(state, exp_dir)
     return 200, {

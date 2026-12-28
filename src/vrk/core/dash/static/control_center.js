@@ -265,7 +265,8 @@
         if ($("ld-add-notes")) $("ld-add-notes").value = `R${d.root_idx}:${d.rel_dir}`;
         $("exp-backdrop").classList.remove("open");
         if (window.VRK_SWITCH_TAB) window.VRK_SWITCH_TAB("data");
-        toast("已预填到实验账本，补充任务/Paper Ref 后点击新增");
+        if ($("btn-ld-load")) $("btn-ld-load").click();
+        toast("已预填到实验账本并加载历史记录");
       });
       $("expd-btn-rename").addEventListener("click", async () => {
         const nm = prompt("输入新的目录名（不会影响其它实验）：", d.name);
@@ -292,9 +293,8 @@
       });
       $("expd-body").querySelectorAll("[data-exp-vis]").forEach((b) => b.addEventListener("click", () => {
         $("exp-backdrop").classList.remove("open");
-        if (window.VRK_SWITCH_TAB) window.VRK_SWITCH_TAB("ab");
-        if ($("ab-dir-a")) $("ab-dir-a").value = b.dataset.expVis;
-        if (window.VRK_UX?.syncAbChips) window.VRK_UX.syncAbChips();
+        const [r, p] = b.dataset.expVis.split("::");
+        if (window.VRK_UX?.openAbDir) window.VRK_UX.openAbDir("a", Number(r), p);
         toast("已切换到 A/B 快看");
       }));
       $("expd-body").querySelectorAll("[data-exp-lq]").forEach((b) => b.addEventListener("click", () => {
@@ -335,6 +335,8 @@
       }
       return true;
     });
+    const visExpIds = new Set(filtered.map((e) => e.id));
+    Array.from(cc.expSelected).forEach((id) => { if (!visExpIds.has(id)) cc.expSelected.delete(id); });
     $("exp-count").textContent = `显示 ${filtered.length} / ${exps.length} 个（已去重队列镜像）`;
     const diffBtn = $("btn-exp-diff");
     if (diffBtn) {
@@ -462,6 +464,9 @@
       }
       return true;
     });
+    const keyOf = (it) => `${it.root_idx}::${it.rel_path}`;
+    const visHtmlKeys = new Set(list.map(keyOf));
+    Array.from(cc.htmlSelected).forEach((k) => { if (!visHtmlKeys.has(k)) cc.htmlSelected.delete(k); });
     const foldedCnt = (items || []).filter((it) => it.is_scene_child).length;
     $("html-count").textContent = `${list.length} / ${(items || []).length} 个 HTML` + (cc.htmlFoldScenes && foldedCnt ? `（已折叠 ${foldedCnt} 个场景子页）` : "");
     const bar = $("html-batch-bar");
@@ -469,7 +474,6 @@
     $("html-sel-info").textContent = `已选 ${cc.htmlSelected.size} 项`;
     const tbody = $("html-tbody");
     if (!list.length) { tbody.innerHTML = `<tr><td colspan="7" class="empty">无匹配 HTML 可视化网页</td></tr>`; return; }
-    const keyOf = (it) => `${it.root_idx}::${it.rel_path}`;
     const rowHtml = (it) => {
       const k = keyOf(it), m = it.meta || {};
       const dim = (m.category === "deprecated" || m.category === "archived") ? "row-dimmed" : "";
@@ -590,9 +594,10 @@
 
   // ---------- A/B Offline Export ----------
   $("btn-ab-export").addEventListener("click", async () => {
-    const va = $("ab-dir-a").value, vb = $("ab-dir-b").value;
-    if (!va || !vb) { toast("请先选择 A 和 B 目录"); return; }
-    const [ra, da] = va.split("::"), [rb, db] = vb.split("::");
+    const st = window.VRK_STATE;
+    if (!st?.abDirA || !st?.abDirB) { toast("请先选择 A 和 B 目录"); return; }
+    const ra = st.abDirA.rootIdx, da = st.abDirA.relDir;
+    const rb = st.abDirB.rootIdx, db = st.abDirB.relDir;
     $("ab-export-status").innerHTML = `<div class="status-banner"><span class="spinner"></span> 正在后台导出离线 A/B 对比网页...</div>`;
     try {
       const res = await apiPost("/api/actions/viz/export_ab", {

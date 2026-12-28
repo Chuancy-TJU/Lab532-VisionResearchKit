@@ -20,7 +20,7 @@
 
   const P = {
     logFollowTimer: null,
-    curveLayout: 1,
+    curveLayout: [1, 2, 4].includes(Number(localStorage.getItem("vrk_curve_layout"))) ? Number(localStorage.getItem("vrk_curve_layout")) : 1,
     curveSubMetrics: ["", "", "", ""],
     abResidualOn: false,
     abGain: 5,
@@ -92,7 +92,7 @@
     if (!cb || !cb.checked) return;
     P.logFollowTimer = setInterval(() => {
       const st = S();
-      if (!st || !st.activeLogRunId || !$("log-drawer").classList.contains("open")) return;
+      if (!st || st.activeTab !== "overview" || !st.activeLogRunId || !$("log-drawer").classList.contains("open")) return;
       const title = $("log-drawer-title").textContent.replace(/^日志尾部:\s*/, "");
       window.VRK_OPEN_LOG_TAIL(st.activeLogRunId, title, { keepPos: true });
     }, 3000);
@@ -306,13 +306,18 @@
     }
   }
 
-  document.querySelectorAll("[data-clayout]").forEach((btn) => btn.addEventListener("click", () => {
-    P.curveLayout = Number(btn.dataset.clayout) || 1;
+  function syncCurveLayoutBtns() {
     document.querySelectorAll("[data-clayout]").forEach((b) => {
-      const act = b === btn;
+      const act = Number(b.dataset.clayout) === P.curveLayout;
       b.classList.toggle("active", act);
       b.setAttribute("aria-pressed", act ? "true" : "false");
     });
+  }
+  syncCurveLayoutBtns();
+  document.querySelectorAll("[data-clayout]").forEach((btn) => btn.addEventListener("click", () => {
+    P.curveLayout = Number(btn.dataset.clayout) || 1;
+    localStorage.setItem("vrk_curve_layout", String(P.curveLayout));
+    syncCurveLayoutBtns();
     renderCurves();
   }));
   if ($("curve-baseline")) $("curve-baseline").addEventListener("change", renderCurves);
@@ -364,50 +369,52 @@
   // ---------- 4. A/B Scientific Diagnostics (Residual / Probe / 2D FFT) ----------
   function currentAbFiles() {
     const st = S();
-    const va = $("ab-dir-a").value, vb = $("ab-dir-b").value;
-    if (!va || !vb || !st.abPairs || !st.abPairs.length) return null;
+    if (!st.abDirA || !st.abDirB || !st.abPairs || !st.abPairs.length) return null;
     const p = st.abPairs[st.abIndex];
     if (!p) return null;
-    const [ra, da] = va.split("::");
-    const [rb, db] = vb.split("::");
+    const join = (dir, fn) => dir ? `${dir.replace(/\/$/, "")}/${fn}` : fn;
     return {
-      root_a: ra, path_a: `${da.replace(/\/$/, "")}/${p.file_a}`,
-      root_b: rb, path_b: `${db.replace(/\/$/, "")}/${p.file_b}`,
+      root_a: st.abDirA.rootIdx, path_a: join(st.abDirA.relDir, p.file_a),
+      root_b: st.abDirB.rootIdx, path_b: join(st.abDirB.relDir, p.file_b),
       ev: st.abEv || 0, name: p.name,
     };
   }
 
-  function updateResidualOverlay() {
+  let _lastResidualKey = "";
+  function syncResidual(enabled) {
     const imgR = $("ab-img-residual");
     const gainWrap = $("ab-gain-wrap");
-    const btn = $("ab-residual-btn");
+    P.abResidualOn = Boolean(enabled);
     if (!P.abResidualOn) {
+      _lastResidualKey = "";
       if (imgR) { imgR.style.display = "none"; imgR.removeAttribute("src"); }
       if (gainWrap) gainWrap.style.display = "none";
-      if (btn) btn.classList.remove("primary");
-      if (window.VRK_APPLY_AB_VIEW) window.VRK_APPLY_AB_VIEW();
       return;
     }
     const f = currentAbFiles();
-    if (!f) { toast("请先配对加载 A/B 目录"); P.abResidualOn = false; updateResidualOverlay(); return; }
-    btn.classList.add("primary");
-    gainWrap.style.display = "inline-block";
-    imgR.style.display = "block";
-    imgR.src = `/api/ab/residual?root_a=${f.root_a}&path_a=${encodeURIComponent(f.path_a)}&root_b=${f.root_b}&path_b=${encodeURIComponent(f.path_b)}&gain=${P.abGain}&ev=${f.ev}&t=${Date.now()}`;
-    if (window.VRK_APPLY_AB_VIEW) window.VRK_APPLY_AB_VIEW();
+    if (!f) {
+      _lastResidualKey = "";
+      if (imgR) { imgR.style.display = "none"; imgR.removeAttribute("src"); }
+      if (gainWrap) gainWrap.style.display = "none";
+      return;
+    }
+    const key = `${f.root_a}:${f.path_a}|${f.root_b}:${f.path_b}|${P.abGain}|${f.ev}`;
+    if (gainWrap) gainWrap.style.display = "inline-block";
+    if (imgR) {
+      imgR.style.display = "block";
+      if (key !== _lastResidualKey) {
+        _lastResidualKey = key;
+        imgR.src = `/api/ab/residual?root_a=${f.root_a}&path_a=${encodeURIComponent(f.path_a)}&root_b=${f.root_b}&path_b=${encodeURIComponent(f.path_b)}&gain=${P.abGain}&ev=${f.ev}&t=${Date.now()}`;
+      }
+    }
   }
-  if ($("ab-residual-btn")) $("ab-residual-btn").addEventListener("click", () => {
-    P.abResidualOn = !P.abResidualOn;
-    updateResidualOverlay();
-  });
   if ($("ab-gain")) $("ab-gain").addEventListener("input", () => {
     P.abGain = Number($("ab-gain").value) || 5;
     $("ab-gain-val").textContent = String(P.abGain);
-    if (P.abResidualOn) updateResidualOverlay();
-  });
-  ["ab-prev", "ab-next", "ab-scene", "ab-ev", "btn-ab-load"].forEach((id) => {
-    if ($(id)) $(id).addEventListener("change", () => { if (P.abResidualOn) setTimeout(updateResidualOverlay, 60); });
-    if ($(id)) $(id).addEventListener("click", () => { if (P.abResidualOn && id !== "ab-scene" && id !== "ab-ev") setTimeout(updateResidualOverlay, 60); });
+    if (P.abResidualOn) {
+      _lastResidualKey = "";
+      if (window.VRK_APPLY_AB_VIEW) window.VRK_APPLY_AB_VIEW();
+    }
   });
 
   if ($("ab-probe-toggle")) $("ab-probe-toggle").addEventListener("click", () => {
@@ -751,9 +758,9 @@
     renderLogLines,
     renderCurves,
     openFftForRoi,
+    syncResidual,
     isResidualActive: () => P.abResidualOn,
     getResidualGain: () => P.abGain,
-    clearResidual: () => { if (P.abResidualOn) { P.abResidualOn = false; updateResidualOverlay(); } },
     onTab: (tab) => {
       if (tab === "queue") { syncQueueWaitTmux(); loadQueue(); }
       if (tab === "config") loadNotifyConfig();

@@ -289,7 +289,7 @@ def make_handler(state: DashState):
         def do_GET(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             path = parsed.path
-            qs = parse_qs(parsed.query)
+            qs = parse_qs(parsed.query, keep_blank_values=True)
 
             if path in ("/", "/index.html"):
                 index_file = STATIC_DIR / "index.html"
@@ -481,7 +481,7 @@ def make_handler(state: DashState):
                     return
                 rel_a = qs.get("dir_a", [""])[0]
                 rel_b = qs.get("dir_b", [""])[0]
-                if not rel_a or not rel_b:
+                if "dir_a" not in qs or "dir_b" not in qs:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": "dir_a and dir_b are required"})
                     return
                 dir_a, err_a = state.resolve_safe(root_a, rel_a)
