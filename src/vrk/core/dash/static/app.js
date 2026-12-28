@@ -75,6 +75,11 @@
       localStorage.setItem("vrk_theme", m);
     }
     $("btn-theme").textContent = THEME_LABELS[m];
+    document.querySelectorAll("[data-pref-theme]").forEach((b) => {
+      const act = b.dataset.prefTheme === m;
+      b.classList.toggle("active", act);
+      b.setAttribute("aria-pressed", act ? "true" : "false");
+    });
   }
   applyThemeMode(localStorage.getItem("vrk_theme") || "auto");
   $("btn-theme").addEventListener("click", () => {
@@ -83,6 +88,95 @@
     applyThemeMode(nxt);
     renderCurves();
   });
+
+  // VS Code–style Display & Layout Preferences (persisted in localStorage)
+  const DEFAULT_PREFS = { fontSize:16, density:"comfortable", sidebarW:256, sidebarCollapsed:false, maxW:"1520px", contentPx:24 };
+  function loadPrefs() {
+    try {
+      const raw = JSON.parse(localStorage.getItem("vrk_ui_prefs") || "{}");
+      return { ...DEFAULT_PREFS, ...(raw && typeof raw === "object" ? raw : {}) };
+    } catch { return { ...DEFAULT_PREFS }; }
+  }
+  let uiPrefs = loadPrefs();
+  function savePrefs() {
+    try { localStorage.setItem("vrk_ui_prefs", JSON.stringify(uiPrefs)); } catch {}
+  }
+  function applyPrefs(prefs) {
+    const fontSize = Math.max(13, Math.min(20, Number(prefs.fontSize) || 16));
+    const sidebarW = Math.max(180, Math.min(400, Number(prefs.sidebarW) || 256));
+    const contentPx = Math.max(12, Math.min(48, Number(prefs.contentPx) || 24));
+    const density = ["compact","comfortable","spacious"].includes(prefs.density) ? prefs.density : "comfortable";
+    const maxW = ["1240px","1520px","100%"].includes(prefs.maxW) ? prefs.maxW : "1520px";
+    const collapsed = Boolean(prefs.sidebarCollapsed);
+    uiPrefs = { fontSize, density, sidebarW, sidebarCollapsed:collapsed, maxW, contentPx };
+
+    const rootEl = document.documentElement;
+    rootEl.style.setProperty("--ui-font-base", `${fontSize}px`);
+    rootEl.style.setProperty("--sidebar-w", `${sidebarW}px`);
+    rootEl.style.setProperty("--content-max-w", maxW);
+    rootEl.style.setProperty("--content-px", `${contentPx}px`);
+    rootEl.setAttribute("data-density", density);
+
+    const shell = document.querySelector(".app-shell");
+    if (shell) shell.classList.toggle("sidebar-collapsed", collapsed);
+
+    if ($("pref-font-size")) $("pref-font-size").value = String(fontSize);
+    if ($("pref-font-val")) $("pref-font-val").textContent = `${fontSize}px`;
+    if ($("pref-sidebar-w")) $("pref-sidebar-w").value = String(sidebarW);
+    if ($("pref-sidebar-val")) $("pref-sidebar-val").textContent = `${sidebarW}px`;
+    if ($("pref-sidebar-collapsed")) $("pref-sidebar-collapsed").checked = collapsed;
+    if ($("pref-content-px")) $("pref-content-px").value = String(contentPx);
+    if ($("pref-content-px-val")) $("pref-content-px-val").textContent = `${contentPx}px`;
+    document.querySelectorAll("[data-pref-density]").forEach((b) => {
+      const act = b.dataset.prefDensity === density;
+      b.classList.toggle("active", act); b.setAttribute("aria-pressed", act ? "true" : "false");
+    });
+    document.querySelectorAll("[data-pref-maxw]").forEach((b) => {
+      const act = b.dataset.prefMaxw === maxW;
+      b.classList.toggle("active", act); b.setAttribute("aria-pressed", act ? "true" : "false");
+    });
+  }
+  applyPrefs(uiPrefs);
+
+  const openPrefs = () => $("prefs-backdrop").classList.add("open");
+  const closePrefs = () => $("prefs-backdrop").classList.remove("open");
+  $("btn-prefs").addEventListener("click", openPrefs);
+  $("btn-prefs-close").addEventListener("click", closePrefs);
+  $("btn-prefs-done").addEventListener("click", closePrefs);
+  $("prefs-backdrop").addEventListener("click", (ev) => { if (ev.target === $("prefs-backdrop")) closePrefs(); });
+  $("btn-prefs-reset").addEventListener("click", () => { applyPrefs({ ...DEFAULT_PREFS }); savePrefs(); applyThemeMode("auto"); toast("已恢复默认显示设置"); });
+  $("pref-font-size").addEventListener("input", () => { applyPrefs({ ...uiPrefs, fontSize:Number($("pref-font-size").value) }); savePrefs(); });
+  $("pref-font-dec").addEventListener("click", () => { applyPrefs({ ...uiPrefs, fontSize:uiPrefs.fontSize - 1 }); savePrefs(); });
+  $("pref-font-inc").addEventListener("click", () => { applyPrefs({ ...uiPrefs, fontSize:uiPrefs.fontSize + 1 }); savePrefs(); });
+  $("pref-sidebar-w").addEventListener("input", () => { applyPrefs({ ...uiPrefs, sidebarW:Number($("pref-sidebar-w").value), sidebarCollapsed:false }); savePrefs(); });
+  $("pref-sidebar-collapsed").addEventListener("change", () => { applyPrefs({ ...uiPrefs, sidebarCollapsed:$("pref-sidebar-collapsed").checked }); savePrefs(); });
+  $("pref-content-px").addEventListener("input", () => { applyPrefs({ ...uiPrefs, contentPx:Number($("pref-content-px").value) }); savePrefs(); });
+  document.querySelectorAll("[data-pref-density]").forEach((b) => b.addEventListener("click", () => { applyPrefs({ ...uiPrefs, density:b.dataset.prefDensity }); savePrefs(); }));
+  document.querySelectorAll("[data-pref-maxw]").forEach((b) => b.addEventListener("click", () => { applyPrefs({ ...uiPrefs, maxW:b.dataset.prefMaxw }); savePrefs(); }));
+  document.querySelectorAll("[data-pref-theme]").forEach((b) => b.addEventListener("click", () => { applyThemeMode(b.dataset.prefTheme); renderCurves(); }));
+  $("btn-toggle-sidebar").addEventListener("click", () => { applyPrefs({ ...uiPrefs, sidebarCollapsed:!uiPrefs.sidebarCollapsed }); savePrefs(); });
+
+  // Sidebar Drag Resizer (double-click to reset)
+  const resizer = $("sidebar-resizer");
+  let resizingSidebar = false;
+  resizer.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    resizingSidebar = true;
+    resizer.classList.add("dragging");
+    try { resizer.setPointerCapture(ev.pointerId); } catch {}
+  });
+  resizer.addEventListener("pointermove", (ev) => {
+    if (!resizingSidebar) return;
+    const w = Math.round(Math.max(180, Math.min(400, ev.clientX)));
+    applyPrefs({ ...uiPrefs, sidebarW:w, sidebarCollapsed:false });
+  });
+  ["pointerup", "pointercancel"].forEach((evt) => resizer.addEventListener(evt, () => {
+    if (!resizingSidebar) return;
+    resizingSidebar = false;
+    resizer.classList.remove("dragging");
+    savePrefs();
+  }));
+  resizer.addEventListener("dblclick", () => { applyPrefs({ ...uiPrefs, sidebarW:DEFAULT_PREFS.sidebarW }); savePrefs(); toast("已重置侧边栏宽度"); });
   function switchTab(tab) {
     document.querySelectorAll(".tab-btn").forEach((b) => {
       const act = b.dataset.tab === tab;
@@ -724,7 +818,15 @@
   $("help-search").addEventListener("input", () => renderHelpGuide($("help-search").value));
   $("btn-help-clear").addEventListener("click", () => { $("help-search").value = ""; renderHelpGuide(""); });
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && $("help-backdrop").classList.contains("open")) { closeContextHelp(); return; }
+    if (ev.key === "Escape") {
+      if ($("prefs-backdrop").classList.contains("open")) { closePrefs(); return; }
+      if ($("help-backdrop").classList.contains("open")) { closeContextHelp(); return; }
+    }
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "b" && !ev.altKey) {
+      ev.preventDefault();
+      applyPrefs({ ...uiPrefs, sidebarCollapsed:!uiPrefs.sidebarCollapsed }); savePrefs();
+      return;
+    }
     if (["INPUT","SELECT","TEXTAREA"].includes(ev.target.tagName)) return;
     if (ev.key === "?") {
       ev.preventDefault();
