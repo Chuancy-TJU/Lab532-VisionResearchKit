@@ -819,6 +819,43 @@ def action_tmux_kill(_state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, 
     return tmux_kill_session(str(body.get("session") or ""), str(body.get("confirm") or ""))
 
 
+def action_notify_save(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    try:
+        cfg = state.notifier.update_config(body)
+        return 200, {"config": cfg}
+    except (TypeError, ValueError) as exc:
+        return 400, {"error": str(exc)}
+
+
+def action_notify_test(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    host = getattr(state, "hostname", "server")
+    title = str(body.get("title") or f"测试告警 · {host}").strip()
+    msg = str(body.get("message") or f"这是一条来自 **Lab532-VisionResearchKit** (`{host}`) 的测试通知。\n\n- 时间: `{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime())}`").strip()
+    res = state.notifier.send(title, msg, event_type="test", force=True)
+    return (200 if res.get("ok") else 502), {"result": res, "config": state.notifier.get_public_config()}
+
+
+def action_queue_add(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    return state.queue.add_job(state, body)
+
+
+def action_queue_cancel(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    return state.queue.cancel_job(str(body.get("id") or ""))
+
+
+def action_queue_remove(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    return state.queue.remove_job(str(body.get("id") or ""))
+
+
+def action_queue_move(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    return state.queue.move_job(str(body.get("id") or ""), str(body.get("direction") or "up"))
+
+
+def action_queue_pause(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    paused = bool(body.get("paused", False))
+    return 200, {"state": state.queue.set_paused(paused)}
+
+
 ACTION_ROUTES: Dict[str, Callable[[Any, Dict[str, Any]], Tuple[int, Dict[str, Any]]]] = {
     "/api/actions/qc": action_qc,
     "/api/actions/passport/create": action_passport_create,
@@ -845,4 +882,11 @@ ACTION_ROUTES: Dict[str, Callable[[Any, Dict[str, Any]], Tuple[int, Dict[str, An
     "/api/actions/viz/export_ab": action_viz_export_ab,
     "/api/actions/tmux/interrupt": action_tmux_interrupt,
     "/api/actions/tmux/kill": action_tmux_kill,
+    "/api/actions/notify/save": action_notify_save,
+    "/api/actions/notify/test": action_notify_test,
+    "/api/actions/queue/add": action_queue_add,
+    "/api/actions/queue/cancel": action_queue_cancel,
+    "/api/actions/queue/remove": action_queue_remove,
+    "/api/actions/queue/move": action_queue_move,
+    "/api/actions/queue/pause": action_queue_pause,
 }

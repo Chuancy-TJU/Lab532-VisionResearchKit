@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import pwd
 import re
 import shutil
 import subprocess
@@ -158,6 +159,173 @@ def capture_tmux_pane(session_name: str, lines: int = 40) -> Dict[str, Any]:
     if rc != 0:
         return {"ok": False, "session": session_name, "lines": [], "error": (err or out).strip()}
     return {"ok": True, "session": session_name, "lines": out.splitlines()[-clamped:], "error": None}
+
+
+def _read_proc_info(pid: int) -> Dict[str, Any]:
+    info: Dict[str, Any] = {"pid": pid, "ppid": None, "user": "", "cwd": "", "cmdline": ""}
+    proc_dir = pathlib.Path(f"/proc/{int(pid)}")
+    if not proc_dir.is_dir():
+        return info
+    try:
+        stat_txt = (proc_dir / "stat").read_text(encoding="utf-8", errors="ignore")
+        rparen = stat_txt.rfind(")")
+        if rparen >= 0:
+            fields = stat_txt[rparen + 2 :].split()
+            if len(fields) >= 2:
+                info["ppid"] = _to_int(fields[1])
+    except OSError:
+        pass
+    try:
+        raw_cmd = (proc_dir / "cmdline").read_bytes()
+        info["cmdline"] = " ".join(p.decode("utf-8", errors="replace") for p in raw_cmd.split(b"\x00") if p).strip()
+    except OSError:
+        pass
+    try:
+        info["cwd"] = os.readlink(str(proc_dir / "cwd"))
+    except OSError:
+        pass
+    try:
+        for ln in (proc_dir / "status").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if ln.startswith("Uid:"):
+                parts = ln.split()
+                if len(parts) >= 2:
+                    uid = _to_int(parts[1])
+                    if uid is not None:
+                        try:
+                            info["user"] = pwd.getpwuid(uid).pw_name
+                        except KeyError:
+                            info["user"] = str(uid)
+                break
+    except OSError:
+        pass
+    return info
+
+
+def collect_tmux_panes() -> Dict[int, Dict[str, str]]:
+    rc, out, _ = _safe_run(
+        ["tmux", "list-panes", "-a", "-F", "#{session_name}\t#{pane_pid}\t#{pane_current_path}"]
+    )
+    if rc != 0:
+        return {}
+    panes: Dict[int, Dict[str, str]] = {}
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        pid = _to_int(parts[1])
+        if pid is not None and pid > 0:
+            panes[pid] = {"session": parts[0].strip(), "cwd": parts[2].strip()}
+    return panes
+
+
+def _match_experiment_for_proc(
+    cmdline: str,
+    cwd: str,
+    experiments: Sequence[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    hay = f"{cmdline} {cwd}"
+    if not hay.strip():
+        return None
+    best: Optional[Tuple[int, Dict[str, Any]]] = None
+    for exp in experiments:
+        exp_dir = str(exp.get("exp_dir") or "").strip()
+        rel_dir = str(exp.get("rel_dir") or "").strip()
+        name = str(exp.get("name") or "").strip()
+        score = 0
+        if exp_dir and exp_dir in hay:
+            score = max(score, 1000 + len(exp_dir))
+        if rel_dir and rel_dir != "." and len(rel_dir) >= 4 and rel_dir in hay:
+            score = max(score, 500 + len(rel_dir))
+        if name and len(name) >= 5 and name in hay:
+            score = max(score, 100 + len(name))
+        if score > 0 and (best is None or score > best[0]):
+            best = (score, exp)
+    return best[1] if best is not None else None
+
+
+def enrich_process_links(
+    gpus: Dict[str, Any],
+    tmux: Dict[str, Any],
+    experiments: Sequence[Dict[str, Any]],
+    *,
+    pane_map: Optional[Dict[int, Dict[str, str]]] = None,
+    proc_reader: Optional[Any] = None,
+) -> None:
+    """Link GPU processes, tmux sessions, and discovered experiments in-place."""
+    panes = pane_map if pane_map is not None else collect_tmux_panes()
+    read_proc = proc_reader if proc_reader is not None else _read_proc_info
+    proc_cache: Dict[int, Dict[str, Any]] = {}
+
+    def _get_proc(pid: int) -> Dict[str, Any]:
+        if pid not in proc_cache:
+            proc_cache[pid] = read_proc(pid)
+        return proc_cache[pid]
+
+    tmux_gpu_map: Dict[str, set] = {}
+    tmux_exp_map: Dict[str, set] = {}
+    exp_gpu_map: Dict[str, set] = {}
+    exp_tmux_map: Dict[str, str] = {}
+
+    for g in gpus.get("gpus", []) if isinstance(gpus, dict) else []:
+        g_idx = int(g.get("index", 0))
+        for proc in g.get("processes", []):
+            pid = _to_int(str(proc.get("pid"))) if proc.get("pid") is not None else None
+            if pid is None or pid <= 0:
+                continue
+            pinfo = _get_proc(pid)
+            user = str(proc.get("user") or pinfo.get("user") or "")
+            cwd = str(proc.get("cwd") or pinfo.get("cwd") or "")
+            cmdline = str(proc.get("cmdline") or pinfo.get("cmdline") or "")
+
+            tmux_session = str(proc.get("tmux_session") or "")
+            if not tmux_session and panes:
+                cur_pid: Optional[int] = pid
+                visited = set()
+                for _ in range(16):
+                    if cur_pid is None or cur_pid <= 1 or cur_pid in visited:
+                        break
+                    visited.add(cur_pid)
+                    hit = panes.get(cur_pid)
+                    if hit:
+                        tmux_session = hit.get("session", "")
+                        if not cwd and hit.get("cwd"):
+                            cwd = hit["cwd"]
+                        break
+                    cur_pid = _get_proc(cur_pid).get("ppid")
+
+            proc["user"] = user
+            proc["tmux_session"] = tmux_session or None
+            proc["cwd"] = cwd
+            proc["cmdline_short"] = cmdline[:160]
+
+            matched_exp = _match_experiment_for_proc(cmdline, cwd, experiments)
+            if matched_exp is not None:
+                exp_id = str(matched_exp.get("id") or "")
+                exp_name = str(matched_exp.get("name") or "")
+                proc["exp_id"] = exp_id
+                proc["exp_name"] = exp_name
+                proc["exp_rel_dir"] = matched_exp.get("rel_dir")
+                proc["exp_root_idx"] = matched_exp.get("root_idx", 0)
+                proc["exp_eta"] = matched_exp.get("eta")
+                if exp_id:
+                    exp_gpu_map.setdefault(exp_id, set()).add(g_idx)
+                    if tmux_session and exp_id not in exp_tmux_map:
+                        exp_tmux_map[exp_id] = tmux_session
+                if tmux_session and exp_name:
+                    tmux_exp_map.setdefault(tmux_session, set()).add(exp_name)
+
+            if tmux_session:
+                tmux_gpu_map.setdefault(tmux_session, set()).add(g_idx)
+
+    for sess in tmux.get("sessions", []) if isinstance(tmux, dict) else []:
+        sname = str(sess.get("name") or "")
+        sess["gpu_indices"] = sorted(tmux_gpu_map.get(sname, set()))
+        sess["exp_names"] = sorted(tmux_exp_map.get(sname, set()))
+
+    for exp in experiments:
+        exp_id = str(exp.get("id") or "")
+        exp["gpu_indices"] = sorted(exp_gpu_map.get(exp_id, set()))
+        exp["tmux_session"] = exp_tmux_map.get(exp_id)
 
 
 def classify_disk_level(

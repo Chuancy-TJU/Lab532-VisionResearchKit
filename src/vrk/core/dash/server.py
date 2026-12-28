@@ -18,6 +18,9 @@ from ... import __version__
 from ...config import KitConfig
 from ...registry import REGISTRY, check_optional_deps
 from .actions import ACTION_ROUTES, JobManager, browse_directory
+from .ab_analysis import compute_roi_fft, probe_pixel_pair, render_residual_heatmap
+from .gpu_queue import GPUQueueManager
+from .notifier import Notifier, WatchdogMonitor
 from .workspace_ops import WorkspaceMetaStore, count_trash_items
 from .collectors import (
     build_alerts,
@@ -28,6 +31,7 @@ from .collectors import (
     discover_experiments,
     discover_html_files,
     discover_vis_dirs,
+    enrich_process_links,
     pair_vis_dirs,
 )
 from .log_parser import parse_run_metrics, read_log_tail
@@ -58,6 +62,9 @@ class DashState:
         config: KitConfig,
         gpu_idle_debounce_sec: float = 60.0,
         meta_path: Optional[pathlib.Path | str] = None,
+        notify_path: Optional[pathlib.Path | str] = None,
+        queue_path: Optional[pathlib.Path | str] = None,
+        start_background: bool = False,
     ) -> None:
         self.config = config
         self.roots: List[pathlib.Path] = [pathlib.Path(r).resolve() for r in config.normalized_roots()]
@@ -68,6 +75,11 @@ class DashState:
         self._gpu_idle_since: Dict[int, float] = {}
         self.jobs = JobManager()
         self.meta = WorkspaceMetaStore(meta_path)
+        self.notifier = Notifier(notify_path)
+        self.watchdog = WatchdogMonitor(self.notifier)
+        self.queue = GPUQueueManager(queue_path, notifier=self.notifier)
+        self._stop_event = threading.Event()
+        self._bg_thread: Optional[threading.Thread] = None
         try:
             self.hostname = socket.gethostname()
         except OSError:
@@ -76,6 +88,31 @@ class DashState:
             self.username = getpass.getuser()
         except Exception:
             self.username = "user"
+        if start_background:
+            self.start_background_loop()
+
+    def start_background_loop(self, interval_sec: float = 20.0) -> None:
+        if self._bg_thread is not None and self._bg_thread.is_alive():
+            return
+        self._stop_event.clear()
+
+        def _loop() -> None:
+            while not self._stop_event.is_set():
+                try:
+                    ov = self.build_overview(int(self.config.port))
+                    self.watchdog.tick(ov)
+                    self.queue.tick(self, ov.get("gpus") or {}, ov.get("tmux") or {})
+                except Exception:
+                    pass
+                self._stop_event.wait(max(2.0, float(interval_sec)))
+
+        self._bg_thread = threading.Thread(target=_loop, name="vrk-watchdog", daemon=True)
+        self._bg_thread.start()
+
+    def stop_background_loop(self) -> None:
+        self._stop_event.set()
+        if self._bg_thread is not None and self._bg_thread.is_alive():
+            self._bg_thread.join(timeout=2.0)
 
     def refresh_run_map(self, experiments: List[Dict[str, Any]]) -> None:
         with self._lock:
@@ -190,6 +227,7 @@ class DashState:
         for exp in experiments:
             exp["root_idx"] = root_idx_map.get(exp.get("root", ""), 0)
             exp["meta"] = self.meta.get(exp["exp_dir"])
+        enrich_process_links(gpus, tmux, experiments)
         alerts = build_alerts(disks, gpus, experiments)
         return {
             "version": __version__,
@@ -202,6 +240,8 @@ class DashState:
             "meta_path": str(self.meta.path),
             "all_tags": self.meta.all_tags(),
             "trash_count": count_trash_items(self),
+            "queue_summary": self.queue.summary(),
+            "notify_enabled": bool(self.notifier.config.enabled),
             "alerts": alerts,
             "disks": disks,
             "gpus": gpus,
@@ -300,6 +340,70 @@ def make_handler(state: DashState):
                 file_type = qs.get("file_type", [""])[0] or None
                 code, payload = browse_directory(state, root_idx, rel_p, kind=kind, exts=exts, file_type=file_type)
                 self._send_json(code, payload)
+                return
+
+            if path == "/api/queue":
+                self._send_json(HTTPStatus.OK, state.queue.list_state())
+                return
+
+            if path == "/api/notify/config":
+                self._send_json(HTTPStatus.OK, state.notifier.get_public_config())
+                return
+
+            if path in ("/api/ab/residual", "/api/ab/probe", "/api/ab/fft"):
+                try:
+                    root_a = int(qs.get("root_a", ["0"])[0])
+                    root_b = int(qs.get("root_b", ["0"])[0])
+                except ValueError:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid root index"})
+                    return
+                rel_a = qs.get("path_a", [""])[0]
+                rel_b = qs.get("path_b", [""])[0]
+                if not rel_a or not rel_b:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "path_a and path_b are required"})
+                    return
+                pa, err_a = state.resolve_safe(root_a, rel_a)
+                if pa is None:
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": f"path_a: {err_a}"})
+                    return
+                pb, err_b = state.resolve_safe(root_b, rel_b)
+                if pb is None:
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": f"path_b: {err_b}"})
+                    return
+                if not pa.is_file() or not pb.is_file():
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "one or both files not found"})
+                    return
+                modality = qs.get("modality", ["auto"])[0]
+                try:
+                    ev = max(-6.0, min(6.0, float(qs.get("ev", ["0"])[0])))
+                except ValueError:
+                    ev = 0.0
+                try:
+                    if path == "/api/ab/residual":
+                        gain = float(qs.get("gain", ["5"])[0])
+                        png_bytes, stats = render_residual_heatmap(pa, pb, gain=gain, ev=ev, modality=modality)
+                        self.send_response(HTTPStatus.OK)
+                        self.send_header("Content-Type", "image/png")
+                        self.send_header("Content-Length", str(len(png_bytes)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("X-VRK-Stats", json.dumps(stats))
+                        self.end_headers()
+                        self.wfile.write(png_bytes)
+                    elif path == "/api/ab/probe":
+                        nx = float(qs.get("x", ["0.5"])[0])
+                        ny = float(qs.get("y", ["0.5"])[0])
+                        self._send_json(HTTPStatus.OK, probe_pixel_pair(pa, pb, norm_x=nx, norm_y=ny, ev=ev, modality=modality))
+                    else:
+                        rx = float(qs.get("x", ["0"])[0])
+                        ry = float(qs.get("y", ["0"])[0])
+                        rw = float(qs.get("w", ["1"])[0])
+                        rh = float(qs.get("h", ["1"])[0])
+                        self._send_json(HTTPStatus.OK, compute_roi_fft(pa, pb, x=rx, y=ry, w=rw, h=rh, ev=ev, modality=modality))
+                except ImportError as exc:
+                    self._send_json(HTTPStatus.NOT_IMPLEMENTED, {"error": str(exc)})
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"analysis failed: {exc}"})
                 return
 
             if path == "/api/jobs":
@@ -505,16 +609,34 @@ class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
+    def server_close(self) -> None:
+        st = getattr(self, "dash_state", None)
+        if st is not None:
+            st.stop_background_loop()
+        super().server_close()
 
-def create_server(config: KitConfig, meta_path: Optional[pathlib.Path | str] = None) -> _ReusableThreadingHTTPServer:
-    state = DashState(config, meta_path=meta_path)
+
+def create_server(
+    config: KitConfig,
+    meta_path: Optional[pathlib.Path | str] = None,
+    notify_path: Optional[pathlib.Path | str] = None,
+    queue_path: Optional[pathlib.Path | str] = None,
+    start_background: bool = False,
+) -> _ReusableThreadingHTTPServer:
+    state = DashState(
+        config,
+        meta_path=meta_path,
+        notify_path=notify_path,
+        queue_path=queue_path,
+        start_background=start_background,
+    )
     srv = _ReusableThreadingHTTPServer((config.host, int(config.port)), make_handler(state))
     srv.dash_state = state  # type: ignore[attr-defined]
     return srv
 
 
 def serve(config: KitConfig) -> None:
-    server = create_server(config)
+    server = create_server(config, start_background=True)
     host, port = server.server_address[0], server.server_address[1]
     state: DashState = server.dash_state  # type: ignore[attr-defined]
     print(f"Lab532-VisionResearchKit dash running at http://{host}:{port}/")

@@ -60,8 +60,8 @@
   // Appearance (follows system preference by default) & Tabs
   const TAB_TITLES = {
     overview:"总览", curves:"训练曲线", html:"可视化网页", ab:"多模态 A/B",
-    qc:"动态质检", data:"血缘与账本", files:"文件整理", paper:"论文工作台",
-    config:"配置与安全", help:"使用指南",
+    queue:"任务队列", qc:"动态质检", data:"血缘与账本", files:"文件整理",
+    paper:"论文工作台", config:"配置与安全", help:"使用指南",
   };
   const THEME_MODES = ["auto", "dark", "light"];
   const THEME_LABELS = { auto:"外观: 自动", dark:"外观: 深色", light:"外观: 浅色" };
@@ -191,6 +191,7 @@
     if (tab === "files" && window.VRK_CC) window.VRK_CC.loadFilesDir();
     if (tab === "curves") renderCurves();
     if ((tab === "qc" || tab === "data") && !state.plugins) loadPlugins();
+    if (window.VRK_PROD && window.VRK_PROD.onTab) window.VRK_PROD.onTab(tab);
   }
   document.querySelectorAll(".tab-btn").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
   document.querySelectorAll(".sub-tabs").forEach((group) => {
@@ -262,15 +263,21 @@
     $("gpus-grid").innerHTML = data.gpus.available ? data.gpus.gpus.map((g) => {
       const cls = g.idle_with_vram ? "warn" : (g.util_pct > 80 ? "ok" : "accent");
       const badge = g.idle_with_vram ? ` <span class="pill warn">IDLE ${Math.round(g.idle_duration_sec || 0)}s</span>` : (g.idle_pending ? ` <span class="pill info">验证/防抖 ${Math.round(g.idle_duration_sec || 0)}s</span>` : "");
-      const procs = g.processes.map((p) => `${esc(p.name)}(#${p.pid}, ${p.mem_mib ?? "?"}M)`).join(", ") || "空闲";
-      return `<div class="card"><h3><span>GPU ${g.index} · ${esc(g.name)}${badge}</span><span class="mono">${g.temp_c ?? "-"}°C · ${g.power_w != null ? Math.round(g.power_w)+"W" : "-"}</span></h3><div class="stat-row"><span>Util</span><strong>${g.util_pct}%</strong></div><div class="bar ${cls}"><div style="width:${Math.min(100,g.util_pct)}%;"></div></div><div class="stat-row"><span>VRAM</span><strong>${g.mem_used_mib} / ${g.mem_total_mib} MiB (${g.mem_pct}%)</strong></div><div class="bar ${g.mem_pct>92?'warn':'accent'}"><div style="width:${Math.min(100,g.mem_pct)}%;"></div></div><div class="muted mono" style="font-size:11px;margin-top:6px;word-break:break-all;">进程: ${procs}</div></div>`;
+      const procsHtml = (window.VRK_PROD && window.VRK_PROD.renderGpuProcs)
+        ? window.VRK_PROD.renderGpuProcs(g)
+        : (g.processes.map((p) => `${esc(p.name)}(#${p.pid}, ${p.mem_mib ?? "?"}M)`).join(", ") || "空闲");
+      return `<div class="card"><h3><span>GPU ${g.index} · ${esc(g.name)}${badge}</span><span class="mono">${g.temp_c ?? "-"}°C · ${g.power_w != null ? Math.round(g.power_w)+"W" : "-"}</span></h3><div class="stat-row"><span>Util</span><strong>${g.util_pct}%</strong></div><div class="bar ${cls}"><div style="width:${Math.min(100,g.util_pct)}%;"></div></div><div class="stat-row"><span>VRAM</span><strong>${g.mem_used_mib} / ${g.mem_total_mib} MiB (${g.mem_pct}%)</strong></div><div class="bar ${g.mem_pct>92?'warn':'accent'}"><div style="width:${Math.min(100,g.mem_pct)}%;"></div></div><div class="muted mono gpu-procs" style="font-size:11px;margin-top:6px;word-break:break-all;">${procsHtml}</div></div>`;
     }).join("") : `<div class="card muted">GPU 不可用: ${esc(data.gpus.error || "")}</div>`;
     if (!data.tmux.available) $("tmux-list").innerHTML = `<span class="muted">tmux 不可用: ${esc(data.tmux.error || "")}</span>`;
     else if (!data.tmux.sessions.length) $("tmux-list").innerHTML = `<span class="muted">当前无活跃 tmux 会话</span>`;
     else {
-      $("tmux-list").innerHTML = data.tmux.sessions.map((s) => `<button class="tmux-chip" data-tmux="${esc(s.name)}"><span class="dot ${s.attached?'':'det'}"></span><span>${esc(s.name)}</span><span class="muted">${s.windows}w</span></button>`).join("");
+      $("tmux-list").innerHTML = data.tmux.sessions.map((s) => {
+        const gTags = (s.gpu_indices && s.gpu_indices.length) ? ` <span class="tmux-gpu-tag">G${s.gpu_indices.join(",")}</span>` : "";
+        return `<button class="tmux-chip" data-tmux="${esc(s.name)}"><span class="dot ${s.attached?'':'det'}"></span><span>${esc(s.name)}</span>${gTags}<span class="muted">${s.windows}w</span></button>`;
+      }).join("");
       $("tmux-list").querySelectorAll(".tmux-chip").forEach((el) => el.addEventListener("click", () => openTmuxPane(el.dataset.tmux)));
     }
+    if (window.VRK_PROD && window.VRK_PROD.onOverview) window.VRK_PROD.onOverview(data);
     if (window.VRK_CC && window.VRK_CC.renderExperiments) {
       window.VRK_CC.renderExperiments(data);
     } else {
@@ -286,9 +293,23 @@
     $("tmux-drawer").classList.add("open"); $("tmux-drawer-title").textContent = `tmux: ${name} (attach: tmux attach -t ${name})`; $("tmux-drawer-body").textContent = "读取中...";
     try { const r = await apiGet(`/api/tmux/${encodeURIComponent(name)}/tail?lines=60`); $("tmux-drawer-body").textContent = r.ok ? r.lines.join("\n") : ("错误: "+r.error); } catch (e) { $("tmux-drawer-body").textContent = "错误: "+e.message; }
   }
-  async function openLogTail(runId, name) {
-    state.activeLogRunId = runId; $("log-drawer").classList.add("open"); $("log-drawer-title").textContent = `日志尾部: ${name}`; $("log-drawer-body").textContent = "读取中...";
-    try { const r = await apiGet(`/api/runs/${encodeURIComponent(runId)}/tail?lines=100`); const box = $("log-drawer-body"); box.textContent = r.lines.join("\n"); box.scrollTop = box.scrollHeight; } catch (e) { $("log-drawer-body").textContent = "错误: "+e.message; }
+  async function openLogTail(runId, name, opts) {
+    const keepPos = Boolean(opts && opts.keepPos);
+    state.activeLogRunId = runId; $("log-drawer").classList.add("open"); $("log-drawer-title").textContent = `日志尾部: ${name}`;
+    const box = $("log-drawer-body");
+    if (!keepPos) box.textContent = "读取中...";
+    try {
+      const r = await apiGet(`/api/runs/${encodeURIComponent(runId)}/tail?lines=120`);
+      const atBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
+      if (window.VRK_PROD && window.VRK_PROD.renderLogLines) {
+        box.innerHTML = window.VRK_PROD.renderLogLines(r.lines || []);
+      } else {
+        box.textContent = (r.lines || []).join("\n");
+      }
+      if (!keepPos || atBottom) box.scrollTop = box.scrollHeight;
+      const st = $("log-drawer-status");
+      if (st) st.textContent = "更新 " + new Date().toLocaleTimeString("zh-CN", { hour12:false });
+    } catch (e) { box.textContent = "错误: "+e.message; }
   }
   $("log-drawer-refresh").addEventListener("click", () => { if (state.activeLogRunId) openLogTail(state.activeLogRunId, $("log-drawer-title").textContent.replace(/^日志尾部:\s*/,"")); });
 
@@ -309,6 +330,10 @@
   }
   function emaSmooth(vals, a) { if (a<=0) return vals.slice(); let p=null; return vals.map((v) => { if (typeof v!=="number"||!Number.isFinite(v)) return null; p = p===null ? v : a*p+(1-a)*v; return p; }); }
   function renderCurves() {
+    if (window.VRK_PROD && window.VRK_PROD.renderCurves) {
+      window.VRK_PROD.renderCurves();
+      return;
+    }
     const svg=$("curve-svg"), legend=$("curve-legend"), metric=$("curve-metric").value, alpha=parseFloat($("curve-smooth").value), logY=$("curve-logy").checked;
     $("curve-smooth-val").textContent = alpha.toFixed(2);
     const nameMap={}; (state.overview?.experiments||[]).forEach((e)=>{ nameMap[e.id]=e.name; });
@@ -788,14 +813,16 @@
   $("btn-copy-ssh").addEventListener("click", () => copyText($("ssh-hint").textContent));
   $("btn-refresh").addEventListener("click", () => { loadOverview(); if (state.activeTab === "curves") fetchSelectedMetrics(); });
   setInterval(() => { if ($("auto-refresh").checked) loadOverview(); }, 10000);
-  // Expose minimal hooks for control_center.js
+  // Expose minimal hooks for control_center.js & productivity.js
   window.VRK_STATE = state;
   window.VRK_SWITCH_TAB = switchTab;
   window.VRK_LOAD_OVERVIEW = loadOverview;
   window.VRK_LOAD_HTML = loadHtmlFiles;
   window.VRK_RENDER_VIS_DIRS = renderVisDirOptions;
   window.VRK_OPEN_LOG_TAIL = openLogTail;
+  window.VRK_OPEN_TMUX_PANE = openTmuxPane;
   window.VRK_OPEN_CURVE = (id) => { state.selectedRuns.add(id); switchTab("curves"); renderCurveRunPicker(state.overview.experiments); fetchSelectedMetrics(); };
+  window.VRK_HOOKS = { COLORS, apiGet, apiPost, toast, esc, fmtNum, fmtTime, emaSmooth, fetchSelectedMetrics, renderCurves, renderCurveRunPicker, loadOverview };
 
   loadOverview();
   loadPlugins();

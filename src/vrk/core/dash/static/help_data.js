@@ -26,7 +26,7 @@ window.VRK_HELP_DOCS = [
       { name: "外观: 自动 / 深色 / 浅色", kind: "按钮", meaning: "循环切换界面主题。默认「自动」跟随操作系统浅色/深色设置。" },
       { name: "? 本页说明", kind: "按钮", meaning: "打开右侧滑出帮助抽屉，直接显示当前所在页面的用途、步骤与每个按钮的含义。" },
       { name: "CLI 复制条", kind: "控件", meaning: "每个动作执行后会显示对应的终端命令行，点击「复制」即可用于批处理、复现或写进实验记录。" },
-      { name: "快捷键 ? / Esc", kind: "快捷键", meaning: "在非输入框状态下按 ? 打开/关闭本页帮助；按 Esc 关闭帮助抽屉。" }
+      { name: "快捷键 Ctrl/Cmd+K / ? / Esc", kind: "快捷键", meaning: "Ctrl/Cmd+K 打开全局快搜面板；在非输入框状态下按 ? 打开/关闭本页帮助；按 Esc 关闭弹窗或抽屉。" }
     ],
     tips: [
       "网页端不会执行任意用户 Python 代码，也不会覆盖或删除原始数据集与 checkpoint；涉及动态加载模型、脚手架生成和打包发布的命令保留在终端运行。",
@@ -45,7 +45,8 @@ window.VRK_HELP_DOCS = [
     ],
     controls: [
       { name: "磁盘水位卡片", kind: "状态卡", meaning: "按文件系统去重展示剩余容量与使用百分比（ok 正常 / warn 偏低 / crit 紧急）。" },
-      { name: "GPU 状态卡片", kind: "状态卡", meaning: "显示 GPU 利用率、显存、温度、功耗和占用进程；右上角若出现「验证/防抖 Ns」表示刚进入低利用率（如验证间隙）尚未满 60 秒，满 60 秒才会变「IDLE Ns」并触发告警。" },
+      { name: "GPU 状态卡片", kind: "状态卡", meaning: "显示 GPU 利用率、显存、温度、功耗和占用进程；自动关联 @用户、可点击 tmux:<会话> 和实验名直达输出。低利用率未满 60 秒显示「验证/防抖 Ns」，满 60 秒才触发「IDLE Ns」。" },
+      { name: "Follow 3s / 日志高亮", kind: "抽屉控件", meaning: "在日志抽屉勾选 Follow 3s 可每 3 秒自动追看输出；NaN/OOM/Traceback 标红，WARN 标黄，Validation/PSNR/SSIM 标蓝。" },
       { name: "tmux 会话标签", kind: "按钮", meaning: "绿点代表有客户端 attached，灰点代表 detached 后台运行；点击即抓取最近 60 行终端内容。" },
       { name: "详情", kind: "按钮", meaning: "打开实验详情抽屉：查看 YAML/JSON 配置文件、各子目录磁盘占用明细、磁盘瘦身助手（保留 latest/best 把旧权重移入回收站）、一键记入实验账本、跳转 A/B 看图，以及安全的重命名/归档/删除。" },
       { name: "对比配置 Diff", kind: "按钮", meaning: "在实验表格左侧勾选恰好 2 个实验后点击，红绿高亮对比两者主配置文件差异。" },
@@ -73,6 +74,8 @@ window.VRK_HELP_DOCS = [
       { name: "指标下拉框", kind: "下拉框", meaning: "列出当前所选实验共同提取到的全部训练/验证指标名称。" },
       { name: "EMA 平滑", kind: "滑块", meaning: "指数移动平均平滑系数（0 为原始折线，越大越平滑，默认 0.60），仅影响视觉显示不改原始日志。" },
       { name: "Log Y", kind: "开关", meaning: "切换纵轴为 log10 对数刻度，适合观察 Loss 后期量级差异（会自动跳过 ≤ 0 的点）。" },
+      { name: "单图 / 2 格 / 4 格", kind: "按钮", meaning: "支持 1、2 或 4 个指标同屏对比，每条曲线自动用空心圆标注 Best 极值点（loss 类越低越好，psnr/ssim 类越高越好）。" },
+      { name: "Δ 基准 & 对比组预设", kind: "下拉框", meaning: "选定基准实验后图例显示相对 Best 差值；点击「保存预设」可将当前实验与指标组合存入浏览器 localStorage。" },
       { name: "重新拉取", kind: "按钮", meaning: "重新从服务器读取所选实验的最新日志数据（适合训练中更新曲线）。" }
     ],
     tips: [
@@ -119,12 +122,35 @@ window.VRK_HELP_DOCS = [
       { name: "EV 滑块", kind: "滑块", meaning: "曝光补偿（-3.0 至 +3.0 EV，每档 2 倍亮度），用于看清暗部噪声或 RAW/HDR 细节；仅对 /api/preview 实时渲染生效。" },
       { name: "模式: 拉杆", kind: "按钮", meaning: "在「拉杆分屏」和「整图闪切」两种查看模式间切换。" },
       { name: "闪切 (Space)", kind: "按钮/快捷键", meaning: "切换为闪切模式并在 A/B 图像间原地翻转，适合用肉眼捕捉极细微伪影变化。" },
+      { name: "残差热力图 / ×Gain", kind: "按钮", meaning: "切换为 |A - B| × Gain 的 Inferno 热力图模式，直观定位细微差异集中区域。" },
+      { name: "像素探针", kind: "按钮", meaning: "开启后鼠标悬停图像即可实时显示精确 (x, y)、RGB/RAW 数值与差值。" },
+      { name: "2D FFT 频谱", kind: "按钮", meaning: "计算当前图像 A/B 与差异的 2D FFT 频谱（共享色阶）与高频能量比值，用于诊断摩尔纹残余和网格伪影。" },
       { name: "1× / 2× / 3×", kind: "按钮", meaning: "循环切换放大倍率。" },
       { name: "像素锐化", kind: "开关", meaning: "开启 nearest-neighbor 渲染（image-rendering: pixelated），放大后看清真实像素块与锯齿，不做双线性模糊。" },
       { name: "中间 ↔ 手柄 / 底部滑条", kind: "控件", meaning: "均可直接拖动控制 A/B 分割线位置（已禁用浏览器原生拖拽图片）。" }
     ],
     tips: [
       "对于 .npz/.npy/.dng/.h5 文件，后端会自动调用对应模态适配器渲染成 RGB 并缓存预览。"
+    ]
+  },
+  {
+    id: "queue",
+    group: "监控与观测",
+    title: "任务队列（单机 GPU 自动排队）",
+    summary: "面向单机多卡服务器的轻量 FIFO 排班工具，基于具名 tmux 自动启动实验，支持按空闲 GPU 或前序 tmux 结束触发，并自动记录启动前 git commit + diff 快照。",
+    steps: [
+      "填写任务名（同步作为 tmux 会话名）、工作目录与启动命令。",
+      "选择触发模式：「空闲 GPU 触发」（如 any 任意卡、≥16000 MiB、连续稳定 60 秒）或「等待前序 tmux 结束」。",
+      "点击「+ 加入队列」，后台巡检线程会在条件稳定满足后自动开 tmux 启动并发送钉钉通知（若已启用）。"
+    ],
+    controls: [
+      { name: "暂停/继续调度", kind: "按钮", meaning: "临时挂起队列派发，不影响已经在运行中的 tmux 任务。" },
+      { name: "自动导出 CUDA_VISIBLE_DEVICES", kind: "开关", meaning: "启动时自动根据匹配到的 GPU 编号设置 CUDA_VISIBLE_DEVICES，绝不抢占他人的卡。" },
+      { name: "启动前保存 git 快照", kind: "开关", meaning: "将命令、git HEAD、status 与 diff 写入 outputs/vrk_workbench/run_snapshots/，方便事后复现。" },
+      { name: "↑ / ↓ / 取消 / 移除", kind: "按钮", meaning: "调整排队顺序、取消排队任务或从历史列表移除记录。" }
+    ],
+    tips: [
+      "队列状态持久化在 ~/.config/lab532-vrk/queue.json，重启 vrk-dash 不会丢失排队任务。"
     ]
   },
   {
@@ -232,6 +258,7 @@ window.VRK_HELP_DOCS = [
       "在向实验室同学共享仓库前，选择仓库目录点击「扫描安全卫生」，确认 errors=0、warnings=0。"
     ],
     controls: [
+      { name: "告警推送（钉钉 / Webhook）", kind: "卡片", meaning: "配置钉钉群机器人（支持加签 Secret 与自定义关键词）、飞书、企业微信、Telegram 或通用 Webhook；开启后台巡检后可在 NaN/OOM/训练完成/停滞/GPU 空转/磁盘告警/队列事件时自动推送，支持冷却防刷屏与一键测试。" },
       { name: "复制（SSH 转发）", kind: "按钮", meaning: "复制 `ssh -N -L 8765:127.0.0.1:8765 <user>@<server>` 端口转发命令。" },
       { name: "当前监控目录", kind: "列表", meaning: "展示 R0、R1... 对应的服务器实际路径，网页内所有「浏览」操作都限定在这些目录内。" },
       { name: "大文件阈值 (MB)", kind: "数字", meaning: "check-repo 扫描时会把超过该体积的文件标记出来，避免误提交数据集或权重。" },

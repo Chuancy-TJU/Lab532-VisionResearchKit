@@ -45,13 +45,13 @@ Lab532-VisionResearchKit/
 
 ---
 
-## 可视化科研工作台与控制中心（`vrk dash` v0.6.0）
+## 可视化科研工作台与控制中心（`vrk dash` v0.7.0）
 
-单端口 `8765` 零依赖 Web 界面已同时覆盖 **实时监控 + 点选式科研工作台 + 资产整理与控制中心**（无需额外安装 Streamlit/Node，所有读写严格限制在已配置根目录内，元数据统一存放在 `~/.config/lab532-vrk/workspace_meta.json`，回收站按根目录存放在 `<root>/.vrk_trash/`，避免占用系统盘）：
+单端口 `8765` 零依赖 Web 界面已同时覆盖 **实时监控 + 无人值守告警/排队 + 点选式科研工作台 + 资产整理与控制中心**（无需额外安装 Streamlit/Node，所有读写严格限制在已配置根目录内，元数据/通知/队列配置统一存放在 `~/.config/lab532-vrk/{workspace_meta,notify,queue}.json`，回收站按根目录存放在 `<root>/.vrk_trash/`，避免占用系统盘）：
 
 | 形式 | 覆盖功能 |
 | :--- | :--- |
-| **网页点选（GUI）** | 磁盘/GPU（含 60s 空闲防抖）/受保护 tmux 控制（Ctrl+C / 关闭会话需输会话名）/曲线/实验筛选分组/配置 Diff/磁盘瘦身/详情抽屉/一键入账；可视化网页分组与批量归档；多模态 A/B（支持一键导出离线分享 HTML 与带入 QC）；独立「文件整理」工作区 + 回收站还原/清空；动态质检；血缘护照与账本；论文工作台；`check-repo`；显示设置与内置使用指南 |
+| **网页点选（GUI）** | GPU↔tmux↔实验自动联动/日志 Follow 与高亮/多指标曲线（1/2/4 格 + Best 点 + Δ 基准 + 预设）；钉钉/飞书/企微/Telegram/通用 Webhook 后台值守告警；单机轻量 GPU 自动排队器（tmux + git 快照）；全局快搜（`Ctrl/Cmd+K`）；残差热力图/像素探针/ROI 2D FFT；实验筛选分组/配置 Diff/磁盘瘦身/详情抽屉/一键入账；可视化网页分组与批量归档；独立「文件整理」工作区 + 回收站；动态质检；血缘护照与账本；论文工作台；`check-repo`；显示设置与内置使用指南 |
 | **保留终端（CLI）** | `vrk hw profile --factory pkg:fn`（动态执行用户模型代码与指定 GPU）、`vrk new task\|modality\|state`（AI 扩展脚手架）、`vrk passport pack`（大文件发布打包）、`vrk config init` / 启动训练 |
 
 ## 常用命令速查
@@ -129,6 +129,7 @@ vrk check-repo .
 | Phase 4 | `core/paper`（tex_lint / paperfig SVG+Draw.io / slide_kit / bench_card）+ `core/hw`（PyTorch Profiling） | **DONE** |
 | Phase 5 | `core/dash` 可视化科研工作台（`actions.py` + `static/{index.html,style.css,app.js}` + 后台任务 + 路径拾取器 + GPU 60s 空闲告警防抖） | **DONE** |
 | Phase 6 | `core/dash` 资产整理与控制中心（`workspace_ops.py` 统一元数据/分盘回收站/文件整理/HTML 伴随资源联动/实验详情/配置 Diff/磁盘瘦身/受保护 tmux 控制/A-B 离线导出） | **DONE** |
+| Phase 7 | `core/dash` 日常提效与值守版（GPU↔tmux↔实验联动/日志 Follow 高亮/多指标曲线+Best+Δ 基准+预设/钉钉及多通道 Webhook 值守/单机 GPU 自动排队器/残差热力图+像素探针+2D FFT/全局 `Ctrl+K` 快搜） | **DONE** |
 
 ---
 
