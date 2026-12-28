@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lab532-VisionResearchKit · vrk dash</title>
+<style>
+  :root {
+    --bg:#0f1218; --panel:#161b24; --panel-2:#1d2431; --border:#2a3345;
+    --text:#e6ebf5; --muted:#93a0b8; --accent:#4c9aff;
+    --ok:#2ecc71; --warn:#f5a623; --crit:#ff5c5c;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  [data-theme="light"] {
+    --bg:#f5f7fb; --panel:#fff; --panel-2:#eef2f8; --border:#d5dce8;
+    --text:#1b2434; --muted:#5a6780; --accent:#1d6fe8;
+    --ok:#1f9d55; --warn:#c77b00; --crit:#d93636;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; padding:0; background:var(--bg); color:var(--text); font-family:var(--sans); font-size:14px; }
+  a { color:var(--accent); text-decoration:none; }
+  .header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:20; flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:15.5px; }
+  .badge { font-size:11px; font-weight:600; color:var(--accent); background:rgba(76,154,255,0.14); padding:2px 8px; border-radius:999px; }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; }
+  .tab-btn { background:transparent; color:var(--muted); border:1px solid transparent; padding:6px 12px; border-radius:8px; cursor:pointer; font-weight:600; font-size:13px; }
+  .tab-btn:hover { background:var(--panel-2); color:var(--text); }
+  .tab-btn.active { background:var(--panel-2); color:var(--text); border-color:var(--accent); }
+  .header-right { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
+  .btn { background:var(--panel-2); color:var(--text); border:1px solid var(--border); padding:5px 10px; border-radius:6px; cursor:pointer; font-size:12px; font-weight:600; }
+  .btn:hover { border-color:var(--accent); }
+  .btn.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .alerts { display:none; flex-direction:column; gap:6px; padding:10px 20px 0; }
+  .alerts.has-alerts { display:flex; }
+  .alert-item { display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:8px; font-size:12.5px; border:1px solid var(--border); }
+  .alert-item.crit { background:rgba(255,92,92,0.13); border-color:rgba(255,92,92,0.5); }
+  .alert-item.warn { background:rgba(245,166,35,0.13); border-color:rgba(245,166,35,0.5); }
+  .alert-tag { font-weight:700; font-family:var(--mono); font-size:11px; padding:1px 6px; border-radius:4px; }
+  .alert-item.crit .alert-tag { background:var(--crit); color:#fff; }
+  .alert-item.warn .alert-tag { background:var(--warn); color:#111; }
+  .container { max-width:1520px; margin:0 auto; padding:16px 20px 40px; }
+  .tab-panel { display:none; }
+  .tab-panel.active { display:block; }
+  .grid { display:grid; gap:12px; }
+  .grid-disks { grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); }
+  .grid-gpus { grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px; }
+  .card h3 { margin:0 0 10px; font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; display:flex; justify-content:space-between; align-items:center; }
+  .section-title { margin:18px 0 8px; font-size:13px; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em; display:flex; align-items:center; justify-content:space-between; }
+  .bar { height:8px; background:var(--panel-2); border-radius:999px; overflow:hidden; margin:6px 0; }
+  .bar > div { height:100%; border-radius:999px; }
+  .bar.ok > div { background:var(--ok); }
+  .bar.warn > div { background:var(--warn); }
+  .bar.crit > div { background:var(--crit); }
+  .bar.accent > div { background:var(--accent); }
+  .stat-row { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); font-family:var(--mono); }
+  .stat-row strong { color:var(--text); }
+  .pill { display:inline-block; padding:2px 7px; border-radius:999px; font-size:11px; font-weight:700; font-family:var(--mono); text-transform:uppercase; }
+  .pill.running { background:rgba(46,204,113,0.18); color:var(--ok); }
+  .pill.completed { background:rgba(76,154,255,0.18); color:var(--accent); }
+  .pill.warn,.pill.stalled { background:rgba(245,166,35,0.2); color:var(--warn); }
+  .pill.crit,.pill.error { background:rgba(255,92,92,0.2); color:var(--crit); }
+  .pill.idle { background:var(--panel-2); color:var(--muted); }
+  .table-wrap { overflow-x:auto; background:var(--panel); border:1px solid var(--border); border-radius:10px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th,td { padding:9px 12px; text-align:left; border-bottom:1px solid var(--border); vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; background:var(--panel-2); white-space:nowrap; }
+  tr:last-child td { border-bottom:none; }
+  .mono { font-family:var(--mono); }
+  .muted { color:var(--muted); }
+  .tmux-list { display:flex; flex-wrap:wrap; gap:8px; }
+  .tmux-chip { background:var(--panel-2); border:1px solid var(--border); border-radius:8px; padding:6px 10px; cursor:pointer; font-family:var(--mono); font-size:12px; display:flex; align-items:center; gap:6px; color:var(--text); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--ok); display:inline-block; }
+  .dot.det { background:var(--muted); }
+  .drawer { margin-top:12px; background:var(--panel); border:1px solid var(--border); border-radius:10px; overflow:hidden; display:none; }
+  .drawer.open { display:block; }
+  .drawer-head { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; background:var(--panel-2); border-bottom:1px solid var(--border); font-size:12.5px; font-weight:600; }
+  pre.log-box { margin:0; padding:12px; max-height:320px; overflow:auto; font-family:var(--mono); font-size:11.5px; line-height:1.45; white-space:pre-wrap; word-break:break-all; background:#0b0e13; color:#d6deeb; }
+  .curve-layout { display:grid; grid-template-columns:310px 1fr; gap:14px; }
+  @media (max-width:960px) { .curve-layout { grid-template-columns:1fr; } }
+  .run-picker { max-height:460px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
+  .run-opt { display:flex; align-items:flex-start; gap:8px; padding:7px 8px; border-radius:7px; background:var(--panel-2); cursor:pointer; font-size:12px; border:1px solid transparent; }
+  .controls-row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:10px; }
+  select,input[type="text"],input[type="search"] { background:var(--panel-2); color:var(--text); border:1px solid var(--border); padding:6px 9px; border-radius:6px; font-size:12.5px; }
+  select { max-width:420px; }
+  .chart-wrap { position:relative; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px; }
+  .chart-tooltip { position:absolute; pointer-events:none; background:var(--panel); border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:11px; font-family:var(--mono); display:none; z-index:10; white-space:nowrap; }
+  .legend { display:flex; flex-wrap:wrap; gap:10px; margin-top:8px; font-size:12px; }
+  .legend-item { display:flex; align-items:center; gap:5px; }
+  .swatch { width:12px; height:4px; border-radius:2px; }
+  .ab-stage { position:relative; user-select:none; overflow:hidden; background:#090b10; border:1px solid var(--border); border-radius:10px; min-height:360px; display:flex; align-items:center; justify-content:center; }
+  .ab-viewport { position:relative; display:inline-block; transform-origin:center center; cursor:ew-resize; }
+  .ab-viewport img { display:block; max-width:100%; max-height:70vh; width:auto; height:auto; }
+  .ab-viewport.pixelated img { image-rendering:pixelated; }
+  .ab-layer-a { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
+  .ab-divider { position:absolute; top:0; bottom:0; width:2px; background:#fff; pointer-events:none; }
+  .ab-tag { position:absolute; top:10px; padding:3px 8px; border-radius:5px; font-size:11.5px; font-weight:700; background:rgba(15,18,24,0.78); color:#fff; pointer-events:none; }
+  .ab-tag.left { left:10px; } .ab-tag.right { right:10px; }
+  .code-line { background:#0b0e13; color:#dbeafe; padding:10px 12px; border-radius:7px; font-family:var(--mono); font-size:12.5px; display:flex; justify-content:space-between; align-items:center; gap:10px; border:1px solid var(--border); overflow-x:auto; }
+  .empty { padding:18px; color:var(--muted); text-align:center; font-size:13px; }
+</style>
+</head>
+<body>
+<header class="header">
+  <div class="brand">
+    <span>Lab532-VisionResearchKit</span>
+    <span class="badge">vrk dash</span>
+    <span id="host-badge" class="muted mono" style="font-size:12px;font-weight:500;"></span>
+  </div>
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="overview">总览</button>
+    <button class="tab-btn" data-tab="curves">训练曲线</button>
+    <button class="tab-btn" data-tab="html">可视化网页</button>
+    <button class="tab-btn" data-tab="ab">多模态 A/B 快看</button>
+    <button class="tab-btn" data-tab="config">配置与路线图</button>
+  </nav>
+  <div class="header-right">
+    <span id="last-updated">-</span>
+    <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="auto-refresh" checked> 自动 10s</label>
+    <button class="btn" id="btn-refresh">刷新</button>
+    <button class="btn" id="btn-theme">主题</button>
+  </div>
+</header>
+
+<div id="alerts-bar" class="alerts"></div>
+
+<main class="container">
+  <section id="tab-overview" class="tab-panel active">
+    <div class="section-title"><span>磁盘水位</span></div>
+    <div id="disks-grid" class="grid grid-disks"></div>
+    <div class="section-title"><span>GPU 状态</span></div>
+    <div id="gpus-grid" class="grid grid-gpus"></div>
+    <div class="section-title"><span>tmux 会话</span><span class="muted" style="font-size:11px;font-weight:400;text-transform:none;">点击查看最近输出</span></div>
+    <div class="card">
+      <div id="tmux-list" class="tmux-list"></div>
+      <div id="tmux-drawer" class="drawer">
+        <div class="drawer-head"><span id="tmux-drawer-title">tmux pane</span><button class="btn" onclick="document.getElementById('tmux-drawer').classList.remove('open')">关闭</button></div>
+        <pre id="tmux-drawer-body" class="log-box"></pre>
+      </div>
+    </div>
+    <div class="section-title"><span>实验任务</span><span id="exp-count" class="muted" style="font-size:11px;font-weight:400;"></span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>状态</th><th>实验目录</th><th>进度</th><th>速度 / ETA</th><th>LR</th><th>最新指标</th><th>操作</th></tr></thead>
+        <tbody id="exp-tbody"></tbody>
+      </table>
+    </div>
+    <div id="log-drawer" class="drawer">
+      <div class="drawer-head"><span id="log-drawer-title">log tail</span><div style="display:flex;gap:6px;"><button class="btn" id="log-drawer-refresh">刷新日志</button><button class="btn" onclick="document.getElementById('log-drawer').classList.remove('open')">关闭</button></div></div>
+      <pre id="log-drawer-body" class="log-box"></pre>
+    </div>
+  </section>
+
+  <section id="tab-curves" class="tab-panel">
+    <div class="curve-layout">
+      <div class="card"><h3>选择对比实验 <button class="btn" id="btn-clear-runs">清空</button></h3><div id="curve-run-list" class="run-picker"></div></div>
+      <div class="card">
+        <div class="controls-row">
+          <label>指标: <select id="curve-metric"></select></label>
+          <label>EMA 平滑: <input type="range" id="curve-smooth" min="0" max="0.95" step="0.05" value="0.6" style="vertical-align:middle;"> <span id="curve-smooth-val" class="mono">0.60</span></label>
+          <label style="cursor:pointer;"><input type="checkbox" id="curve-logy"> Log Y</label>
+          <button class="btn" id="btn-curve-reload">重新拉取</button>
+        </div>
+        <div id="chart-wrap" class="chart-wrap"><svg id="curve-svg" viewBox="0 0 900 380" style="width:100%;height:auto;display:block;"></svg><div id="chart-tooltip" class="chart-tooltip"></div></div>
+        <div id="curve-legend" class="legend"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-html" class="tab-panel">
+    <div class="controls-row">
+      <input type="search" id="html-search" placeholder="筛选标题或路径..." style="min-width:260px;">
+      <button class="btn primary" id="btn-html-refresh">重新扫描</button>
+      <span id="html-count" class="muted"></span>
+    </div>
+    <div class="table-wrap">
+      <table><thead><tr><th>标题</th><th>路径</th><th>体积</th><th>更新时间</th><th>操作</th></tr></thead><tbody id="html-tbody"></tbody></table>
+    </div>
+  </section>
+
+  <section id="tab-ab" class="tab-panel">
+    <div class="card" style="margin-bottom:12px;">
+      <div class="controls-row">
+        <input type="search" id="ab-filter" placeholder="过滤目录..." style="width:150px;">
+        <button class="btn" id="btn-vis-refresh">重扫目录</button>
+        <label>A: <select id="ab-dir-a"></select></label>
+        <label>B: <select id="ab-dir-b"></select></label>
+        <button class="btn primary" id="btn-ab-load">配对加载</button>
+      </div>
+      <div class="controls-row" style="margin-bottom:0;">
+        <button class="btn" id="ab-prev">← 上一张</button>
+        <select id="ab-scene" style="min-width:190px;"></select>
+        <button class="btn" id="ab-next">下一张 →</button>
+        <label class="mono" style="font-size:12px;">EV <input type="range" id="ab-ev" min="-3" max="3" step="0.5" value="0" style="width:90px;vertical-align:middle;"> <span id="ab-ev-val">0.0</span></label>
+        <span id="ab-stats" class="muted mono"></span>
+        <span style="flex:1;"></span>
+        <button class="btn" id="ab-mode-btn">模式: 拉杆</button>
+        <button class="btn" id="ab-blink-btn">闪切 (Space)</button>
+        <button class="btn" id="ab-zoom-btn">1×</button>
+        <label style="cursor:pointer;font-size:12px;"><input type="checkbox" id="ab-pixel"> 像素锐化</label>
+      </div>
+    </div>
+    <div class="ab-stage" id="ab-stage">
+      <div class="empty" id="ab-empty">选择任意两个包含 RGB / RAW(.npz/.dng) / Event(.npz/.h5) 的目录，点击「配对加载」即可拉杆 / 闪切对比，支持 EV 曝光调节。</div>
+      <div class="ab-viewport" id="ab-viewport" style="display:none;">
+        <img id="ab-img-b" alt="B">
+        <div class="ab-layer-a" id="ab-layer-a"><img id="ab-img-a" alt="A"></div>
+        <div class="ab-divider" id="ab-divider"></div>
+        <div class="ab-tag left" id="ab-tag-a">A</div>
+        <div class="ab-tag right" id="ab-tag-b">B</div>
+      </div>
+    </div>
+    <div class="controls-row" style="margin-top:8px;"><input type="range" id="ab-slider" min="0" max="100" value="50" style="width:100%;"></div>
+  </section>
+
+  <section id="tab-config" class="tab-panel">
+    <div class="grid" style="grid-template-columns:1fr 1fr;gap:14px;">
+      <div class="card">
+        <h3>SSH 本地端口转发（固定复用）</h3>
+        <div class="code-line"><span id="ssh-hint">-</span><button class="btn" id="btn-copy-ssh">复制</button></div>
+        <p class="muted" style="font-size:12px;margin:10px 0 0;">本地浏览器访问 <code id="local-url">http://127.0.0.1:8765/</code> 即可长期复用。</p>
+      </div>
+      <div class="card"><h3>当前监控目录</h3><ul id="roots-list" class="mono" style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.7;"></ul></div>
+    </div>
+    <div class="card" style="margin-top:14px;">
+      <h3>Lab532-VisionResearchKit 模块路线图</h3>
+      <table>
+        <thead><tr><th>模块</th><th>状态</th><th>功能</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">vrk dash / status</td><td><span class="pill running">DONE</span></td><td>统一观测台（GPU/tmux/磁盘/曲线/HTML 聚合/多模态即时 A/B）</td></tr>
+          <tr><td class="mono">vrk.core.viz</td><td><span class="pill running">DONE</span></td><td>零 cv2 / 零 CDN 交互式检视引擎（拉杆/闪切/网格同步/像素探针/PNG 导出）</td></tr>
+          <tr><td class="mono">vrk.modalities</td><td><span class="pill running">DONE</span></td><td>统一模态适配器（RGB/HDR、RAW+ISP、Event、Video）</td></tr>
+          <tr><td class="mono">vrk new / check-repo</td><td><span class="pill running">DONE</span></td><td>AI-Native 插件脚手架与防泄密静态检查</td></tr>
+          <tr><td class="mono">vrk qc / passport</td><td><span class="pill idle">PLAN</span></td><td>动态 Worst-K 回归挖掘 + 数据集血缘护照与实验账本</td></tr>
+          <tr><td class="mono">vrk paper / hw / debate</td><td><span class="pill idle">PLAN</span></td><td>LaTeX 机审 / 框图组件库 / FPGA 算子体检 / 防怪圈双 AI 评审</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const COLORS = ["#4c9aff","#ff6b6b","#2ecc71","#f5a623","#c084fc","#22d3ee","#fb7185","#a3e635"];
+  const state = { overview:null, selectedRuns:new Set(), runMetricsCache:{}, htmlItems:[], visDirs:[], abPairs:[], abIndex:0, abMode:"slider", abShowA:true, abSplit:50, abZoomIdx:0, abZooms:[1,2,3], abEv:0, activeLogRunId:null, chartData:null, activeTab:"overview" };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  const fmtTime = (ts) => ts ? new Date(ts * 1000).toLocaleString("zh-CN", { hour12:false }) : "-";
+  const fmtNum = (v) => { if (v==null) return "-"; if (typeof v==="string") return v; if (v===0) return "0"; return (Math.abs(v)>=100 || Math.abs(v)<0.001) ? v.toExponential(2) : Number(v).toPrecision(4); };
+
+  document.querySelectorAll(".tab-btn").forEach((btn) => btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active"); state.activeTab = btn.dataset.tab; $("tab-" + btn.dataset.tab).classList.add("active");
+    if (state.activeTab === "html" && !state.htmlItems.length) loadHtmlFiles(false);
+    if (state.activeTab === "ab" && !state.visDirs.length) loadVisDirs(false);
+    if (state.activeTab === "curves") renderCurves();
+  }));
+  document.documentElement.setAttribute("data-theme", localStorage.getItem("vrk_theme") || "dark");
+  $("btn-theme").addEventListener("click", () => {
+    const nxt = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", nxt); localStorage.setItem("vrk_theme", nxt); renderCurves();
+  });
+
+  async function apiGet(url) { const res = await fetch(url, { cache:"no-store" }); if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); }
+  async function loadOverview() {
+    try {
+      const data = await apiGet("/api/overview"); state.overview = data; renderOverview(data);
+      if (!state.selectedRuns.size) {
+        const defs = data.experiments.filter((e) => e.status === "running").slice(0, 2);
+        (defs.length ? defs : data.experiments.slice(0, 1)).forEach((e) => state.selectedRuns.add(e.id));
+        if (state.activeTab === "curves") fetchSelectedMetrics();
+      }
+      renderCurveRunPicker(data.experiments);
+      $("last-updated").textContent = "更新于 " + new Date().toLocaleTimeString("zh-CN", { hour12:false });
+    } catch (err) { $("last-updated").textContent = "连接失败: " + err.message; }
+  }
+  function renderOverview(data) {
+    $("host-badge").textContent = `${data.user}@${data.host}:${data.port}`;
+    $("ssh-hint").textContent = data.ssh_hint; $("local-url").textContent = `http://127.0.0.1:${data.port}/`;
+    $("roots-list").innerHTML = data.roots.map((r) => `<li>${esc(r)}</li>`).join("");
+    const ab = $("alerts-bar");
+    if (data.alerts && data.alerts.length) {
+      ab.classList.add("has-alerts");
+      ab.innerHTML = data.alerts.map((a) => `<div class="alert-item ${esc(a.level)}"><span class="alert-tag">${esc(a.level.toUpperCase())}</span><strong class="mono">${esc(a.source)}</strong><span>${esc(a.message)}</span></div>`).join("");
+    } else { ab.classList.remove("has-alerts"); ab.innerHTML = ""; }
+    $("disks-grid").innerHTML = data.disks.map((d) => `<div class="card"><h3><span class="mono">${esc(d.labels.join(", "))}</span><span class="pill ${esc(d.level==='ok'?'running':d.level)}">${esc(d.level)}</span></h3><div class="bar ${esc(d.level)}"><div style="width:${Math.min(100,d.used_pct)}%;"></div></div><div class="stat-row"><span>可用 <strong>${d.free_gb.toFixed(1)} GB</strong></span><span>${d.used_gb.toFixed(1)} / ${d.total_gb.toFixed(1)} GB (${d.used_pct.toFixed(1)}%)</span></div></div>`).join("") || `<div class="card muted">未读取到磁盘信息</div>`;
+    $("gpus-grid").innerHTML = data.gpus.available ? data.gpus.gpus.map((g) => {
+      const cls = g.idle_with_vram ? "warn" : (g.util_pct > 80 ? "ok" : "accent");
+      const procs = g.processes.map((p) => `${esc(p.name)}(#${p.pid}, ${p.mem_mib ?? "?"}M)`).join(", ") || "空闲";
+      return `<div class="card"><h3><span>GPU ${g.index} · ${esc(g.name)}</span><span class="mono">${g.temp_c ?? "-"}°C · ${g.power_w != null ? Math.round(g.power_w)+"W" : "-"}</span></h3><div class="stat-row"><span>Util</span><strong>${g.util_pct}%</strong></div><div class="bar ${cls}"><div style="width:${Math.min(100,g.util_pct)}%;"></div></div><div class="stat-row"><span>VRAM</span><strong>${g.mem_used_mib} / ${g.mem_total_mib} MiB (${g.mem_pct}%)</strong></div><div class="bar ${g.mem_pct>92?'warn':'accent'}"><div style="width:${Math.min(100,g.mem_pct)}%;"></div></div><div class="muted mono" style="font-size:11px;margin-top:6px;word-break:break-all;">进程: ${procs}</div></div>`;
+    }).join("") : `<div class="card muted">GPU 不可用: ${esc(data.gpus.error || "")}</div>`;
+    if (!data.tmux.available) $("tmux-list").innerHTML = `<span class="muted">tmux 不可用: ${esc(data.tmux.error || "")}</span>`;
+    else if (!data.tmux.sessions.length) $("tmux-list").innerHTML = `<span class="muted">当前无活跃 tmux 会话</span>`;
+    else {
+      $("tmux-list").innerHTML = data.tmux.sessions.map((s) => `<button class="tmux-chip" data-tmux="${esc(s.name)}"><span class="dot ${s.attached?'':'det'}"></span><span>${esc(s.name)}</span><span class="muted">${s.windows}w</span></button>`).join("");
+      $("tmux-list").querySelectorAll(".tmux-chip").forEach((el) => el.addEventListener("click", () => openTmuxPane(el.dataset.tmux)));
+    }
+    $("exp-count").textContent = `共 ${data.experiments.length} 个（已自动去重队列镜像日志）`;
+    const tbody = $("exp-tbody");
+    if (!data.experiments.length) { tbody.innerHTML = `<tr><td colspan="7" class="empty">未发现实验日志</td></tr>`; return; }
+    tbody.innerHTML = data.experiments.map((e) => {
+      const pct = e.progress_pct != null ? e.progress_pct.toFixed(1)+"%" : "-";
+      const metPairs = Object.entries(e.latest_metrics || {}).slice(0,3).map(([k,v]) => `${esc(k)}=${esc(fmtNum(v))}`).join(" ");
+      return `<tr><td><span class="pill ${esc(e.status)}" title="${esc(e.status_reason||'')}">${esc(e.status)}</span></td><td><div style="font-weight:600;">${esc(e.name)}</div><div class="muted mono" style="font-size:11px;">${esc(e.rel_dir)}</div></td><td style="min-width:160px;"><div class="stat-row"><span>${e.iter!=null?e.iter.toLocaleString():"?"} / ${e.total_iter!=null?e.total_iter.toLocaleString():"?"}</span><strong>${pct}</strong></div><div class="bar ${e.status==='error'?'crit':(e.status==='running'?'ok':'accent')}"><div style="width:${e.progress_pct||0}%;"></div></div></td><td class="mono">${e.iter_time!=null?e.iter_time+"s/it":"-"}<div class="muted" style="font-size:11px;">ETA ${esc(e.eta||"-")}</div></td><td class="mono">${esc(fmtNum(e.lr))}</td><td class="mono" style="font-size:11.5px;max-width:260px;">${metPairs||"-"}</td><td style="white-space:nowrap;"><button class="btn" data-tail="${esc(e.id)}" data-name="${esc(e.name)}">日志</button> <button class="btn" data-curve="${esc(e.id)}">曲线</button></td></tr>`;
+    }).join("");
+    tbody.querySelectorAll("[data-tail]").forEach((b) => b.addEventListener("click", () => openLogTail(b.dataset.tail, b.dataset.name)));
+    tbody.querySelectorAll("[data-curve]").forEach((b) => b.addEventListener("click", () => { state.selectedRuns.add(b.dataset.curve); document.querySelector('.tab-btn[data-tab="curves"]').click(); renderCurveRunPicker(state.overview.experiments); fetchSelectedMetrics(); }));
+  }
+  async function openTmuxPane(name) {
+    $("tmux-drawer").classList.add("open"); $("tmux-drawer-title").textContent = `tmux: ${name} (attach: tmux attach -t ${name})`; $("tmux-drawer-body").textContent = "读取中...";
+    try { const r = await apiGet(`/api/tmux/${encodeURIComponent(name)}/tail?lines=60`); $("tmux-drawer-body").textContent = r.ok ? r.lines.join("\n") : ("错误: "+r.error); } catch (e) { $("tmux-drawer-body").textContent = "错误: "+e.message; }
+  }
+  async function openLogTail(runId, name) {
+    state.activeLogRunId = runId; $("log-drawer").classList.add("open"); $("log-drawer-title").textContent = `日志尾部: ${name}`; $("log-drawer-body").textContent = "读取中...";
+    try { const r = await apiGet(`/api/runs/${encodeURIComponent(runId)}/tail?lines=100`); const box = $("log-drawer-body"); box.textContent = r.lines.join("\n"); box.scrollTop = box.scrollHeight; } catch (e) { $("log-drawer-body").textContent = "错误: "+e.message; }
+  }
+  $("log-drawer-refresh").addEventListener("click", () => { if (state.activeLogRunId) openLogTail(state.activeLogRunId, $("log-drawer-title").textContent.replace(/^日志尾部:\s*/,"")); });
+
+  function renderCurveRunPicker(exps) {
+    const list = $("curve-run-list");
+    list.innerHTML = exps.map((e) => `<label class="run-opt"><input type="checkbox" value="${esc(e.id)}" ${state.selectedRuns.has(e.id)?"checked":""}><div><div style="font-weight:600;word-break:break-all;">${esc(e.name)}</div><div class="muted mono" style="font-size:11px;">${esc(e.status)} · ${e.iter!=null?e.iter.toLocaleString():"?"} it</div></div></label>`).join("");
+    list.querySelectorAll("input[type=checkbox]").forEach((cb) => cb.addEventListener("change", () => { cb.checked ? state.selectedRuns.add(cb.value) : state.selectedRuns.delete(cb.value); fetchSelectedMetrics(); }));
+  }
+  async function fetchSelectedMetrics() {
+    const ids = Array.from(state.selectedRuns);
+    await Promise.all(ids.map(async (id) => { try { state.runMetricsCache[id] = await apiGet(`/api/runs/${encodeURIComponent(id)}/metrics?max_points=400`); } catch (_) {} }));
+    const keySet = new Set(); ids.forEach((id) => { const d = state.runMetricsCache[id]; if (d) d.metric_keys.forEach((k) => keySet.add(k)); });
+    const sel = $("curve-metric"), prev = sel.value, keys = Array.from(keySet);
+    sel.innerHTML = keys.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join("");
+    if (prev && keySet.has(prev)) sel.value = prev; else { const pref = keys.find((k) => /loss|l_pix|psnr/i.test(k)); if (pref) sel.value = pref; }
+    renderCurves();
+  }
+  function emaSmooth(vals, a) { if (a<=0) return vals.slice(); let p=null; return vals.map((v) => { if (typeof v!=="number"||!Number.isFinite(v)) return null; p = p===null ? v : a*p+(1-a)*v; return p; }); }
+  function renderCurves() {
+    const svg=$("curve-svg"), legend=$("curve-legend"), metric=$("curve-metric").value, alpha=parseFloat($("curve-smooth").value), logY=$("curve-logy").checked;
+    $("curve-smooth-val").textContent = alpha.toFixed(2);
+    const nameMap={}; (state.overview?.experiments||[]).forEach((e)=>{ nameMap[e.id]=e.name; });
+    const traces=[]; Array.from(state.selectedRuns).forEach((id,i)=>{
+      const d=state.runMetricsCache[id]; if (!d||!metric) return;
+      let xs=[], ys=[];
+      if (d.series && d.series[metric]) { xs=d.steps; ys=emaSmooth(d.series[metric], alpha); }
+      else if (d.val_series && d.val_series[metric]) { xs=d.val_series[metric].map((p)=>p.iter); ys=d.val_series[metric].map((p)=>typeof p.value==="number"?p.value:null); }
+      const pts=[]; for (let j=0;j<xs.length;j++){ const y=ys[j]; if (typeof y!=="number"||!Number.isFinite(y)||(logY&&y<=0)) continue; pts.push({x:xs[j],y:logY?Math.log10(y):y,raw:y}); }
+      if (pts.length) traces.push({id,name:nameMap[id]||id,color:COLORS[i%COLORS.length],pts});
+    });
+    const W=900, H=380, pad={l:64,r:22,t:20,b:40};
+    if (!traces.length) { svg.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" fill="var(--muted)" font-size="14">请选择包含该指标的实验</text>`; legend.innerHTML=""; state.chartData=null; return; }
+    let xMin=Infinity,xMax=-Infinity,yMin=Infinity,yMax=-Infinity;
+    traces.forEach((t)=>t.pts.forEach((p)=>{ if(p.x<xMin)xMin=p.x; if(p.x>xMax)xMax=p.x; if(p.y<yMin)yMin=p.y; if(p.y>yMax)yMax=p.y; }));
+    if (xMin===xMax) { xMin-=1; xMax+=1; }
+    if (yMin===yMax) { const d=Math.abs(yMin)*0.1||1; yMin-=d; yMax+=d; } else { const m=(yMax-yMin)*0.06; yMin-=m; yMax+=m; }
+    const sx=(x)=>pad.l+((x-xMin)/(xMax-xMin))*(W-pad.l-pad.r), sy=(y)=>pad.t+(1-(y-yMin)/(yMax-yMin))*(H-pad.t-pad.b);
+    let grid="";
+    for (let k=0;k<=4;k++){ const yv=yMin+(k/4)*(yMax-yMin), py=sy(yv); grid+=`<line x1="${pad.l}" y1="${py}" x2="${W-pad.r}" y2="${py}" stroke="var(--border)" stroke-dasharray="3,3"/><text x="${pad.l-8}" y="${py+4}" text-anchor="end" fill="var(--muted)" font-size="11" font-family="var(--mono)">${esc(fmtNum(logY?Math.pow(10,yv):yv))}</text>`; }
+    for (let k=0;k<=5;k++){ const xv=xMin+(k/5)*(xMax-xMin), px=sx(xv); grid+=`<line x1="${px}" y1="${pad.t}" x2="${px}" y2="${H-pad.b}" stroke="var(--border)" stroke-dasharray="3,3"/><text x="${px}" y="${H-pad.b+18}" text-anchor="middle" fill="var(--muted)" font-size="11" font-family="var(--mono)">${Math.round(xv).toLocaleString()}</text>`; }
+    const paths=traces.map((t)=>`<path d="${t.pts.map((p,idx)=>`${idx===0?'M':'L'}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(' ')}" fill="none" stroke="${t.color}" stroke-width="2" stroke-linejoin="round"/>`).join("");
+    svg.innerHTML = grid + paths + `<line id="svg-cross" x1="0" y1="${pad.t}" x2="0" y2="${H-pad.b}" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2,2" visibility="hidden"/>`;
+    legend.innerHTML = traces.map((t)=>`<span class="legend-item"><span class="swatch" style="background:${t.color};"></span><span class="mono">${esc(t.name)}</span></span>`).join("");
+    state.chartData = { traces, xMin, xMax, W, H, pad };
+  }
+  $("curve-svg").addEventListener("mousemove", (ev) => {
+    const cd=state.chartData, tip=$("chart-tooltip"); if (!cd) return;
+    const rect=ev.currentTarget.getBoundingClientRect(), mx=((ev.clientX-rect.left)/rect.width)*cd.W;
+    if (mx<cd.pad.l||mx>cd.W-cd.pad.r) { tip.style.display="none"; return; }
+    const xVal=cd.xMin+((mx-cd.pad.l)/(cd.W-cd.pad.l-cd.pad.r))*(cd.xMax-cd.xMin);
+    const cl=$("svg-cross"); if(cl){ cl.setAttribute("x1",mx); cl.setAttribute("x2",mx); cl.setAttribute("visibility","visible"); }
+    tip.innerHTML = `<div style="font-weight:700;margin-bottom:2px;">iter ≈ ${Math.round(xVal).toLocaleString()}</div>` + cd.traces.map((t)=>{ let best=t.pts[0]; for(const p of t.pts) if(Math.abs(p.x-xVal)<Math.abs(best.x-xVal)) best=p; return `<div style="color:${t.color};">${esc(t.name)}: ${esc(fmtNum(best.raw))}</div>`; }).join("");
+    tip.style.display="block"; tip.style.left=Math.min(rect.width-220,Math.max(8,ev.clientX-rect.left+12))+"px"; tip.style.top=Math.max(8,ev.clientY-rect.top-10)+"px";
+  });
+  $("curve-svg").addEventListener("mouseleave", () => { $("chart-tooltip").style.display="none"; const cl=$("svg-cross"); if(cl) cl.setAttribute("visibility","hidden"); });
+  $("curve-metric").addEventListener("change", renderCurves); $("curve-smooth").addEventListener("input", renderCurves); $("curve-logy").addEventListener("change", renderCurves);
+  $("btn-curve-reload").addEventListener("click", fetchSelectedMetrics);
+  $("btn-clear-runs").addEventListener("click", () => { state.selectedRuns.clear(); if(state.overview) renderCurveRunPicker(state.overview.experiments); renderCurves(); });
+
+  async function loadHtmlFiles(force) { try { const r = await apiGet(`/api/html_files?refresh=${force?1:0}`); state.htmlItems = r.items || []; renderHtmlTable(); } catch (e) { $("html-tbody").innerHTML = `<tr><td colspan="5" class="empty">加载失败: ${esc(e.message)}</td></tr>`; } }
+  function renderHtmlTable() {
+    const q=$("html-search").value.trim().toLowerCase(), list=state.htmlItems.filter((it)=>!q||it.title.toLowerCase().includes(q)||it.rel_path.toLowerCase().includes(q));
+    $("html-count").textContent = `${list.length} / ${state.htmlItems.length} 个 HTML`;
+    $("html-tbody").innerHTML = list.length ? list.map((it)=>`<tr><td style="font-weight:600;">${esc(it.title)}</td><td class="mono muted" style="font-size:11.5px;">${esc(it.rel_path)}</td><td class="mono">${it.size_kb>=1024?(it.size_kb/1024).toFixed(2)+" MB":it.size_kb.toFixed(1)+" KB"}</td><td class="mono">${esc(fmtTime(it.mtime))}</td><td><a class="btn primary" href="${esc(it.url)}" target="_blank" rel="noopener">打开</a></td></tr>`).join("") : `<tr><td colspan="5" class="empty">未找到 HTML 可视化网页</td></tr>`;
+  }
+  $("html-search").addEventListener("input", renderHtmlTable); $("btn-html-refresh").addEventListener("click", () => loadHtmlFiles(true));
+
+  async function loadVisDirs(force) { try { const r = await apiGet(`/api/vis_dirs?refresh=${force?1:0}`); state.visDirs = r.items || []; renderVisDirOptions(); } catch (e) { $("ab-stats").textContent = "加载失败: "+e.message; } }
+  function renderVisDirOptions() {
+    const q=$("ab-filter").value.trim().toLowerCase(), f=state.visDirs.filter((d)=>!q||d.rel_dir.toLowerCase().includes(q));
+    const opts=f.map((d)=>`<option value="${d.root_idx}::${esc(d.rel_dir)}">[${d.image_count}${d.has_modal_files?" · RAW/EVT":""}] ${esc(d.rel_dir)}</option>`).join("");
+    const pa=$("ab-dir-a").value, pb=$("ab-dir-b").value; $("ab-dir-a").innerHTML=opts; $("ab-dir-b").innerHTML=opts;
+    if (pa && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pa)) $("ab-dir-a").value=pa;
+    if (pb && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pb)) $("ab-dir-b").value=pb; else if (f.length>1) $("ab-dir-b").selectedIndex=1;
+  }
+  $("ab-filter").addEventListener("input", renderVisDirOptions); $("btn-vis-refresh").addEventListener("click", () => loadVisDirs(true));
+  function withEv(url) {
+    if (!url || !url.startsWith("/api/preview")) return url;
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}ev=${encodeURIComponent(state.abEv.toFixed(1))}`;
+  }
+  async function loadAbPairs() {
+    const va=$("ab-dir-a").value, vb=$("ab-dir-b").value; if (!va||!vb) return;
+    const [ra,da]=va.split("::"), [rb,db]=vb.split("::");
+    const res = await apiGet(`/api/compare_dirs?root_a=${ra}&dir_a=${encodeURIComponent(da)}&root_b=${rb}&dir_b=${encodeURIComponent(db)}`);
+    state.abPairs=res.pairs||[]; state.abIndex=0;
+    $("ab-stats").textContent = `匹配 ${res.count} 张 (A独有 ${res.unmatched_a} / B独有 ${res.unmatched_b})`;
+    $("ab-scene").innerHTML = state.abPairs.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join("");
+    $("ab-tag-a").textContent="A: "+da.split("/").slice(-2).join("/"); $("ab-tag-b").textContent="B: "+db.split("/").slice(-2).join("/");
+    renderAbScene();
+  }
+  function renderAbScene() {
+    if (!state.abPairs.length) { $("ab-empty").style.display="block"; $("ab-empty").textContent="两个目录下未匹配到同名文件。"; $("ab-viewport").style.display="none"; return; }
+    const p=state.abPairs[state.abIndex]; $("ab-scene").value=String(state.abIndex);
+    $("ab-empty").style.display="none"; $("ab-viewport").style.display="inline-block";
+    $("ab-img-a").src = withEv(p.url_a); $("ab-img-b").src = withEv(p.url_b); applyAbView();
+  }
+  function applyAbView() {
+    const zoom=state.abZooms[state.abZoomIdx]; $("ab-viewport").style.transform=`scale(${zoom})`; $("ab-zoom-btn").textContent=`${zoom}×`;
+    if (state.abMode==="slider") {
+      $("ab-layer-a").style.clipPath=`inset(0 ${100-state.abSplit}% 0 0)`; $("ab-divider").style.display="block"; $("ab-divider").style.left=`${state.abSplit}%`;
+      $("ab-slider").value=String(state.abSplit); $("ab-mode-btn").textContent="模式: 拉杆"; $("ab-tag-a").style.opacity="1"; $("ab-tag-b").style.opacity="1";
+    } else {
+      $("ab-layer-a").style.clipPath=state.abShowA?"inset(0 0 0 0)":"inset(0 100% 0 0)"; $("ab-divider").style.display="none";
+      $("ab-mode-btn").textContent=state.abShowA?"模式: 闪切 (A)":"模式: 闪切 (B)"; $("ab-tag-a").style.opacity=state.abShowA?"1":"0.2"; $("ab-tag-b").style.opacity=state.abShowA?"0.2":"1";
+    }
+  }
+  $("btn-ab-load").addEventListener("click", loadAbPairs);
+  $("ab-scene").addEventListener("change", () => { state.abIndex=parseInt($("ab-scene").value,10)||0; renderAbScene(); });
+  $("ab-prev").addEventListener("click", () => { if(!state.abPairs.length) return; state.abIndex=(state.abIndex-1+state.abPairs.length)%state.abPairs.length; renderAbScene(); });
+  $("ab-next").addEventListener("click", () => { if(!state.abPairs.length) return; state.abIndex=(state.abIndex+1)%state.abPairs.length; renderAbScene(); });
+  $("ab-ev").addEventListener("input", () => { state.abEv=parseFloat($("ab-ev").value); $("ab-ev-val").textContent=state.abEv.toFixed(1); });
+  $("ab-ev").addEventListener("change", renderAbScene);
+  $("ab-slider").addEventListener("input", () => { state.abMode="slider"; state.abSplit=parseFloat($("ab-slider").value); applyAbView(); });
+  $("ab-mode-btn").addEventListener("click", () => { state.abMode=state.abMode==="slider"?"blink":"slider"; applyAbView(); });
+  $("ab-blink-btn").addEventListener("click", () => { state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); });
+  $("ab-zoom-btn").addEventListener("click", () => { state.abZoomIdx=(state.abZoomIdx+1)%state.abZooms.length; applyAbView(); });
+  $("ab-pixel").addEventListener("change", () => $("ab-viewport").classList.toggle("pixelated", $("ab-pixel").checked));
+  $("ab-viewport").addEventListener("pointermove", (ev) => { if(state.abMode!=="slider"||ev.buttons!==1) return; const r=ev.currentTarget.getBoundingClientRect(); state.abSplit=Math.max(0,Math.min(100,((ev.clientX-r.left)/r.width)*100)); applyAbView(); });
+  $("ab-viewport").addEventListener("pointerdown", (ev) => { if(state.abMode==="blink"){ state.abShowA=!state.abShowA; applyAbView(); return; } const r=ev.currentTarget.getBoundingClientRect(); state.abSplit=Math.max(0,Math.min(100,((ev.clientX-r.left)/r.width)*100)); applyAbView(); });
+  document.addEventListener("keydown", (ev) => { if(state.activeTab!=="ab"||["INPUT","SELECT","TEXTAREA"].includes(ev.target.tagName)) return; if(ev.code==="Space"){ ev.preventDefault(); state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); } if(ev.code==="ArrowLeft") $("ab-prev").click(); if(ev.code==="ArrowRight") $("ab-next").click(); });
+  $("btn-copy-ssh").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("ssh-hint").textContent); $("btn-copy-ssh").textContent="已复制"; setTimeout(()=>{$("btn-copy-ssh").textContent="复制";},1200); } catch {} });
+  $("btn-refresh").addEventListener("click", () => { loadOverview(); if(state.activeTab==="curves") fetchSelectedMetrics(); });
+  setInterval(() => { if($("auto-refresh").checked) loadOverview(); }, 10000);
+  loadOverview();
+})();
+</script>
+</body>
+</html>

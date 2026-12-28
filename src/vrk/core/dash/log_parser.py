@@ -9,8 +9,6 @@ import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-# BasicSR format example:
-# 2026-12-28 11:33:38,206 INFO: [ESDNe..][epoch: 37, iter: 151,500, lr:(2.851e-05,)] [eta: 6:44:18, time (data): 0.467 (0.064)] l_pix_rgb: 1.0707e-02 ...
 _BASICSR_LINE_RE = re.compile(
     r"^(?:(?P<ts>\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})(?:,\d+)?\s+[A-Z]+:\s+)?"
     r"\[[^\]]*\]\[epoch:\s*(?P<epoch>\d+),\s*iter:\s*(?P<iter>[\d,]+),\s*lr:\((?P<lr>[^)]+)\)\]\s*"
@@ -33,8 +31,7 @@ _PARSE_CACHE: Dict[Tuple[str, int, int], Dict[str, Any]] = {}
 
 
 def make_run_id(path: pathlib.Path | str) -> str:
-    digest = hashlib.sha1(str(pathlib.Path(path).resolve()).encode("utf-8")).hexdigest()
-    return digest[:12]
+    return hashlib.sha1(str(pathlib.Path(path).resolve()).encode("utf-8")).hexdigest()[:12]
 
 
 def _safe_float(raw: str) -> Optional[float]:
@@ -61,12 +58,10 @@ def _sanitize_scalar(val: Any) -> Any:
             return "NaN"
         if math.isinf(val):
             return "Inf" if val > 0 else "-Inf"
-        return val
     return val
 
 
 def read_log_tail(log_path: pathlib.Path | str, n_lines: int = 80, max_bytes: int = 131072) -> List[str]:
-    """Read last `n_lines` from a text file efficiently without loading the whole file."""
     path = pathlib.Path(log_path)
     if not path.is_file() or n_lines <= 0:
         return []
@@ -83,7 +78,6 @@ def read_log_tail(log_path: pathlib.Path | str, n_lines: int = 80, max_bytes: in
 
 
 def infer_total_iter(exp_dir: pathlib.Path | str) -> Optional[int]:
-    """Infer total_iter from sibling YAML config or experiment directory name suffix."""
     directory = pathlib.Path(exp_dir)
     if directory.is_file():
         directory = directory.parent
@@ -114,10 +108,9 @@ def _parse_basicsr_line(line: str) -> Optional[Dict[str, Any]]:
     metrics: Dict[str, float] = {}
     has_bad = False
     for km in _KV_COLON_RE.finditer(m.group("rest")):
-        key, raw_val = km.group(1), km.group(2)
-        val = _safe_float(raw_val)
+        val = _safe_float(km.group(2))
         if val is not None:
-            metrics[key] = val
+            metrics[km.group(1)] = val
             if _is_bad_float(val):
                 has_bad = True
     return {
@@ -242,7 +235,6 @@ def _parse_full_log_cached(log_path: pathlib.Path) -> Dict[str, Any]:
                 log_format = "basicsr"
                 pending_val_name = None
             else:
-                # Check validation metrics (BasicSR)
                 vm_hdr = _VAL_HEADER_RE.search(line)
                 if vm_hdr:
                     pending_val_name = vm_hdr.group(1)
@@ -309,22 +301,15 @@ def _parse_full_log_cached(log_path: pathlib.Path) -> Dict[str, Any]:
         "size_bytes": st.st_size,
     }
     if len(_PARSE_CACHE) >= _CACHE_MAX:
-        # Evict oldest entry
-        oldest_key = next(iter(_PARSE_CACHE))
-        _PARSE_CACHE.pop(oldest_key, None)
+        _PARSE_CACHE.pop(next(iter(_PARSE_CACHE)), None)
     _PARSE_CACHE[key] = parsed
     return parsed
 
 
-def _classify_status(
-    parsed: Dict[str, Any],
-    total_iter: Optional[int],
-    now: Optional[float] = None,
-) -> Tuple[str, Optional[str]]:
+def _classify_status(parsed: Dict[str, Any], total_iter: Optional[int], now: Optional[float] = None) -> Tuple[str, Optional[str]]:
     now = time.time() if now is None else now
     age_s = max(0.0, now - float(parsed["mtime"]))
     latest = parsed["latest"]
-
     if latest and latest.get("has_bad"):
         return "error", "NaN/Inf detected in latest metrics"
     if parsed.get("fatal_error") and not parsed.get("ended"):
@@ -341,7 +326,6 @@ def _classify_status(
 
 
 def parse_log_summary(log_path: pathlib.Path | str, exp_dir: Optional[pathlib.Path | str] = None, now: Optional[float] = None) -> Dict[str, Any]:
-    """Parse summary metadata for one experiment log file."""
     path = pathlib.Path(log_path).resolve()
     directory = pathlib.Path(exp_dir).resolve() if exp_dir else path.parent
     parsed = _parse_full_log_cached(path)
@@ -349,14 +333,10 @@ def parse_log_summary(log_path: pathlib.Path | str, exp_dir: Optional[pathlib.Pa
     status, status_reason = _classify_status(parsed, total_iter, now=now)
     latest = parsed["latest"]
     cur_iter = latest["iter"] if latest else None
-    progress_pct = None
-    if cur_iter is not None and total_iter and total_iter > 0:
-        progress_pct = min(100.0, (cur_iter / total_iter) * 100.0)
-
-    latest_metrics = {}
-    if latest:
-        for k, v in latest["metrics"].items():
-            latest_metrics[k] = _sanitize_scalar(v)
+    progress_pct = min(100.0, (cur_iter / total_iter) * 100.0) if (cur_iter is not None and total_iter and total_iter > 0) else None
+    latest_metrics = {k: _sanitize_scalar(v) for k, v in (latest["metrics"].items() if latest else [])}
+    has_config = any(directory.glob("*.yml")) or any(directory.glob("*.yaml"))
+    has_models = (directory / "models").is_dir()
 
     return {
         "id": make_run_id(path),
@@ -382,6 +362,7 @@ def parse_log_summary(log_path: pathlib.Path | str, exp_dir: Optional[pathlib.Pa
         "num_points": len(parsed["steps"]),
         "metric_keys": parsed["metric_keys"] + sorted(parsed["val_points"].keys()),
         "latest_metrics": latest_metrics,
+        "is_canonical_exp": bool(has_config or has_models),
     }
 
 
@@ -391,9 +372,7 @@ def _downsample_indices(n: int, max_points: int) -> List[int]:
     if max_points == 1:
         return [n - 1]
     step = (n - 1) / float(max_points - 1)
-    indices = [int(round(i * step)) for i in range(max_points - 1)]
-    indices.append(n - 1)
-    # Ensure strictly non-decreasing unique indices
+    indices = [int(round(i * step)) for i in range(max_points - 1)] + [n - 1]
     out: List[int] = []
     for idx in indices:
         if not out or idx > out[-1]:
@@ -404,18 +383,16 @@ def _downsample_indices(n: int, max_points: int) -> List[int]:
 
 
 def parse_run_metrics(log_path: pathlib.Path | str, max_points: int = 400) -> Dict[str, Any]:
-    """Return uniformly downsampled metric time-series preserving first and last points."""
     path = pathlib.Path(log_path).resolve()
     parsed = _parse_full_log_cached(path)
     steps = parsed["steps"]
     idxs = _downsample_indices(len(steps), max_points)
     ds_steps = [steps[i] for i in idxs]
-    ds_series: Dict[str, List[Any]] = {}
-    for k, vals in parsed["series"].items():
-        ds_series[k] = [_sanitize_scalar(vals[i]) for i in idxs]
-    val_series: Dict[str, List[Dict[str, Any]]] = {}
-    for k, pts in parsed["val_points"].items():
-        val_series[k] = [{"iter": p["iter"], "value": _sanitize_scalar(p["value"])} for p in pts]
+    ds_series = {k: [_sanitize_scalar(vals[i]) for i in idxs] for k, vals in parsed["series"].items()}
+    val_series = {
+        k: [{"iter": p["iter"], "value": _sanitize_scalar(p["value"])} for p in pts]
+        for k, pts in parsed["val_points"].items()
+    }
     return {
         "id": make_run_id(path),
         "log_path": str(path),

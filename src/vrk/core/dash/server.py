@@ -1,7 +1,8 @@
-"""Zero-dependency HTTP server for the research-kit local dashboard (`rkit dash`)."""
+"""Zero-dependency HTTP server for `vrk dash` with on-the-fly multi-modal preview."""
 from __future__ import annotations
 
 import getpass
+import io
 import json
 import mimetypes
 import pathlib
@@ -13,8 +14,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from .. import __version__
-from ..config import KitConfig
+from ... import __version__
+from ...config import KitConfig
+from ...registry import REGISTRY
 from .collectors import (
     build_alerts,
     capture_tmux_pane,
@@ -42,16 +44,16 @@ _EXTRA_MIME = {
     ".md": "text/plain; charset=utf-8",
     ".pdf": "application/pdf",
 }
+_DIRECT_IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 
 
 class DashState:
-    """Thread-safe shared state and path guard for the dashboard server."""
-
     def __init__(self, config: KitConfig) -> None:
         self.config = config
         self.roots: List[pathlib.Path] = [pathlib.Path(r).resolve() for r in config.normalized_roots()]
         self._lock = threading.Lock()
         self._run_map: Dict[str, pathlib.Path] = {}
+        self._preview_cache: Dict[Tuple[str, int, str, float], Tuple[bytes, str]] = {}
         try:
             self.hostname = socket.gethostname()
         except OSError:
@@ -71,7 +73,6 @@ class DashState:
             path = self._run_map.get(run_id)
         if path is not None and path.is_file():
             return path
-        # Fallback: rediscover once in case client holds a stale run_id
         exps = discover_experiments([str(r) for r in self.roots], max_depth=self.config.max_scan_depth)
         self.refresh_run_map(exps)
         with self._lock:
@@ -79,7 +80,6 @@ class DashState:
         return path if (path is not None and path.is_file()) else None
 
     def resolve_safe(self, root_idx: int, rel_path: str) -> Tuple[Optional[pathlib.Path], str]:
-        """Resolve a relative path inside roots[root_idx], rejecting traversal attempts."""
         if root_idx < 0 or root_idx >= len(self.roots):
             return None, "invalid root index"
         root = self.roots[root_idx]
@@ -98,6 +98,33 @@ class DashState:
         except ValueError:
             return None, "path traversal blocked"
         return candidate, ""
+
+    def render_preview_cached(self, target: pathlib.Path, modality: str = "auto", ev: float = 0.0) -> Tuple[bytes, str]:
+        """Render any supported image/RAW/Event/Video file into preview bytes (cached by mtime + EV)."""
+        ev_r = round(float(ev), 2)
+        if target.is_file() and target.suffix.lower() in _DIRECT_IMG_EXTS and abs(ev_r) < 1e-6:
+            return target.read_bytes(), _guess_mime(target)
+        st = target.stat()
+        key = (str(target), st.st_mtime_ns, modality, ev_r)
+        with self._lock:
+            hit = self._preview_cache.get(key)
+        if hit is not None:
+            return hit
+
+        mod_name = REGISTRY.detect_modality_for_path(target) if modality == "auto" else modality
+        adapter = REGISTRY.get_modality(mod_name)
+        sample = adapter.load(target)
+        rgb = adapter.to_preview(sample, ev=ev_r)
+        from PIL import Image  # type: ignore
+
+        buf = io.BytesIO()
+        Image.fromarray(rgb, mode="RGB").save(buf, format="PNG")
+        res = (buf.getvalue(), "image/png")
+        with self._lock:
+            if len(self._preview_cache) >= 64:
+                self._preview_cache.pop(next(iter(self._preview_cache)), None)
+            self._preview_cache[key] = res
+        return res
 
     def ssh_hint(self, port: int) -> str:
         return f"ssh -N -L {port}:127.0.0.1:{port} {self.username}@{self.hostname}"
@@ -145,7 +172,6 @@ def make_handler(state: DashState):
         protocol_version = "HTTP/1.1"
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
-            # Keep terminal quiet unless there is an error
             return
 
         def _send_bytes(self, code: int, body: bytes, content_type: str, cache_control: str = "no-store") -> None:
@@ -184,13 +210,40 @@ def make_handler(state: DashState):
                 self._send_json(HTTPStatus.OK, state.build_overview(self._active_port()))
                 return
 
+            if path == "/api/preview":
+                try:
+                    root_idx = int(qs.get("root", ["0"])[0])
+                except ValueError:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid root index"})
+                    return
+                rel = qs.get("path", [""])[0]
+                if not rel:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "path is required"})
+                    return
+                target, err = state.resolve_safe(root_idx, rel)
+                if target is None:
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": err})
+                    return
+                if not target.exists():
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "file not found"})
+                    return
+                modality = qs.get("modality", ["auto"])[0]
+                try:
+                    ev = max(-6.0, min(6.0, float(qs.get("ev", ["0"])[0])))
+                except ValueError:
+                    ev = 0.0
+                try:
+                    data, mime = state.render_preview_cached(target, modality=modality, ev=ev)
+                    self._send_bytes(HTTPStatus.OK, data, mime, cache_control="public, max-age=120")
+                except ImportError as exc:
+                    self._send_json(HTTPStatus.NOT_IMPLEMENTED, {"error": str(exc)})
+                except Exception as exc:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"preview failed: {exc}"})
+                return
+
             if path == "/api/html_files":
                 force = qs.get("refresh", ["0"])[0] == "1"
-                items = discover_html_files(
-                    [str(r) for r in state.roots],
-                    max_depth=state.config.max_scan_depth,
-                    force=force,
-                )
+                items = discover_html_files([str(r) for r in state.roots], max_depth=state.config.max_scan_depth, force=force)
                 for item in items:
                     item["url"] = f"/files/{item['root_idx']}/{quote(item['rel_path'], safe='/')}"
                 self._send_json(HTTPStatus.OK, {"items": items, "count": len(items)})
@@ -198,11 +251,7 @@ def make_handler(state: DashState):
 
             if path == "/api/vis_dirs":
                 force = qs.get("refresh", ["0"])[0] == "1"
-                items = discover_vis_dirs(
-                    [str(r) for r in state.roots],
-                    max_depth=state.config.max_vis_depth,
-                    force=force,
-                )
+                items = discover_vis_dirs([str(r) for r in state.roots], max_depth=state.config.max_vis_depth, force=force)
                 self._send_json(HTTPStatus.OK, {"items": items, "count": len(items)})
                 return
 
@@ -229,9 +278,7 @@ def make_handler(state: DashState):
                 if not dir_a.is_dir() or not dir_b.is_dir():
                     self._send_json(HTTPStatus.NOT_FOUND, {"error": "one or both directories not found"})
                     return
-                prefix_a = f"/files/{root_a}/{quote(rel_a.strip('/'), safe='/')}"
-                prefix_b = f"/files/{root_b}/{quote(rel_b.strip('/'), safe='/')}"
-                result = pair_vis_dirs(dir_a, dir_b, prefix_a, prefix_b)
+                result = pair_vis_dirs(dir_a, dir_b, root_a, rel_a, root_b, rel_b)
                 self._send_json(HTTPStatus.OK, result)
                 return
 
@@ -242,15 +289,13 @@ def make_handler(state: DashState):
                 except ValueError:
                     lines = 50
                 res = capture_tmux_pane(session, lines=lines)
-                code = HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST
-                self._send_json(code, res)
+                self._send_json(HTTPStatus.OK if res.get("ok") else HTTPStatus.BAD_REQUEST, res)
                 return
 
             if path.startswith("/api/runs/"):
                 parts = path[len("/api/runs/") :].split("/")
                 if len(parts) == 2 and parts[1] == "metrics":
-                    run_id = parts[0]
-                    log_path = state.get_run_log(run_id)
+                    log_path = state.get_run_log(parts[0])
                     if log_path is None:
                         self._send_json(HTTPStatus.NOT_FOUND, {"error": "run not found"})
                         return
@@ -261,8 +306,7 @@ def make_handler(state: DashState):
                     self._send_json(HTTPStatus.OK, parse_run_metrics(log_path, max_points=max_points))
                     return
                 if len(parts) == 2 and parts[1] == "tail":
-                    run_id = parts[0]
-                    log_path = state.get_run_log(run_id)
+                    log_path = state.get_run_log(parts[0])
                     if log_path is None:
                         self._send_json(HTTPStatus.NOT_FOUND, {"error": "run not found"})
                         return
@@ -270,14 +314,7 @@ def make_handler(state: DashState):
                         n_lines = max(10, min(int(qs.get("lines", ["80"])[0]), 500))
                     except ValueError:
                         n_lines = 80
-                    self._send_json(
-                        HTTPStatus.OK,
-                        {
-                            "id": run_id,
-                            "log_path": str(log_path),
-                            "lines": read_log_tail(log_path, n_lines=n_lines),
-                        },
-                    )
+                    self._send_json(HTTPStatus.OK, {"id": parts[0], "log_path": str(log_path), "lines": read_log_tail(log_path, n_lines=n_lines)})
                     return
 
             if path.startswith("/files/"):
@@ -325,20 +362,17 @@ class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
 
 
 def create_server(config: KitConfig) -> _ReusableThreadingHTTPServer:
-    """Create a configured ThreadingHTTPServer (supports port=0 for tests)."""
     state = DashState(config)
-    handler = make_handler(state)
-    srv = _ReusableThreadingHTTPServer((config.host, int(config.port)), handler)
+    srv = _ReusableThreadingHTTPServer((config.host, int(config.port)), make_handler(state))
     srv.dash_state = state  # type: ignore[attr-defined]
     return srv
 
 
 def serve(config: KitConfig) -> None:
-    """Run the dashboard server until interrupted."""
     server = create_server(config)
     host, port = server.server_address[0], server.server_address[1]
     state: DashState = server.dash_state  # type: ignore[attr-defined]
-    print(f"research-kit dash running at http://{host}:{port}/")
+    print(f"Lab532-VisionResearchKit dash running at http://{host}:{port}/")
     print("Watching roots:")
     for r in state.roots:
         print(f"  - {r}")

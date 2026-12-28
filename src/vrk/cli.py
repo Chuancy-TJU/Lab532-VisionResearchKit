@@ -1,0 +1,306 @@
+"""Unified command-line interface for Lab532-VisionResearchKit (`vrk`)."""
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+import sys
+from typing import Dict, Optional, Sequence, Tuple
+
+from . import __version__
+from .config import DEFAULT_CONFIG_PATH, KitConfig, load_config, save_config
+from .registry import REGISTRY, check_optional_deps
+
+ROADMAP = [
+    ("dash", "DONE", "Unified local dashboard (GPU, tmux, disks, curves, HTML hub, multi-modal A/B)"),
+    ("viz", "DONE", "Zero-cv2 / zero-CDN interactive inspector (Slider, Blink, Multi-Grid, Probe, PNG export)"),
+    ("modalities", "DONE", "Unified adapters for RGB/HDR, RAW (+minimal ISP), Event, and Video"),
+    ("new", "DONE", "AI-native scaffolder for custom tasks, modalities, and project_state.yaml"),
+    ("check-repo", "DONE", "Sharing-hygiene scanner (personal paths, hardcoded IPs, secrets, large files)"),
+    ("qc", "PLAN", "Task-agnostic dynamic anomaly & regression miner (Top-K worst / most changed)"),
+    ("passport", "PLAN", "Dataset lineage passport (BLC/LSC/Bayer/stats/split hash) & release packer"),
+    ("tasks", "PLAN", "Built-in plugins: denoising, super_res, demoire, hdr, raw_compress, video_restore"),
+    ("paper", "PLAN", "tex_lint + JSON table verifier, paperfig lint, slide_kit, bench_card"),
+    ("hw", "PLAN", "Model Params/MACs/latency & FPGA/edge operator friendliness profiler"),
+    ("debate", "PLAN", "Assumption-ledger 2-round dual-AI falsification & divergence brief"),
+]
+
+
+def _apply_overrides(cfg: KitConfig, args: argparse.Namespace) -> KitConfig:
+    if getattr(args, "roots", None):
+        cfg.roots = list(args.roots)
+    if getattr(args, "host", None):
+        cfg.host = args.host
+    if getattr(args, "port", None) is not None:
+        cfg.port = int(args.port)
+    return cfg
+
+
+def _cmd_status(args: argparse.Namespace) -> int:
+    from .core.dash.collectors import build_alerts, collect_disks, collect_gpus, collect_tmux, discover_experiments
+
+    cfg = _apply_overrides(load_config(args.config), args)
+    roots = cfg.normalized_roots()
+    disks = collect_disks(cfg.disk_paths, cfg.disk_warn_gb, cfg.disk_crit_gb, cfg.disk_warn_pct, cfg.disk_crit_pct)
+    gpus = collect_gpus()
+    tmux = collect_tmux()
+    experiments = discover_experiments(roots, max_depth=cfg.max_scan_depth)
+    alerts = build_alerts(disks, gpus, experiments)
+    payload = {"roots": roots, "alerts": alerts, "disks": disks, "gpus": gpus, "tmux": tmux, "experiments": experiments}
+    if args.json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return 0
+
+    print(f"=== Lab532-VisionResearchKit v{__version__} status ===")
+    print("Roots: " + ", ".join(roots))
+    if alerts:
+        print("\n[ALERTS]")
+        for a in alerts:
+            print(f"  [{a['level'].upper()}] {a['source']}: {a['message']}")
+    print("\n[DISKS]")
+    for d in disks:
+        labels = ",".join(d.get("labels", [d["path"]]))
+        print(f"  [{d['level'].upper():4s}] {labels:18s} free={d['free_gb']:7.1f} GB / {d['total_gb']:7.1f} GB ({d['used_pct']:.1f}% used)")
+    print("\n[GPUS]")
+    if not gpus.get("available"):
+        print(f"  (unavailable: {gpus.get('error', 'unknown')})")
+    else:
+        for g in gpus["gpus"]:
+            hung = " [HUNG?]" if g.get("idle_with_vram") else ""
+            temp = f"{g['temp_c']}C" if g.get("temp_c") is not None else "N/A"
+            print(f"  GPU {g['index']}: {g['name']} | util={g['util_pct']}% | vram={g['mem_used_mib']}/{g['mem_total_mib']} MiB | {temp} | procs={len(g.get('processes', []))}{hung}")
+    print("\n[TMUX]")
+    if not tmux.get("available"):
+        print(f"  (unavailable: {tmux.get('error', 'unknown')})")
+    elif not tmux["sessions"]:
+        print("  (no active sessions)")
+    else:
+        for s in tmux["sessions"]:
+            print(f"  {s['name']} ({s['windows']} win, {'attached' if s['attached'] else 'detached'})")
+    print(f"\n[EXPERIMENTS] ({len(experiments)} unique found)")
+    for exp in experiments[:12]:
+        cur = f"{exp['iter']:,}" if exp.get("iter") is not None else "?"
+        tot = f"{exp['total_iter']:,}" if exp.get("total_iter") is not None else "?"
+        pct = f" ({exp['progress_pct']:.1f}%)" if exp.get("progress_pct") is not None else ""
+        eta = exp.get("eta") or "-"
+        latest = list((exp.get("latest_metrics") or {}).items())[:2]
+        mstr = (" | " + " ".join(f"{k}={v:.4g}" if isinstance(v, (int, float)) else f"{k}={v}" for k, v in latest)) if latest else ""
+        print(f"  [{exp['status'].upper():9s}] {exp['name']} | {cur}/{tot}{pct} | eta={eta}{mstr}")
+    if len(experiments) > 12:
+        print(f"  ... and {len(experiments) - 12} more (use `vrk dash` to browse all)")
+    return 0
+
+
+def _cmd_dash(args: argparse.Namespace) -> int:
+    from .core.dash.server import serve
+
+    serve(_apply_overrides(load_config(args.config), args))
+    return 0
+
+
+def _cmd_config(args: argparse.Namespace) -> int:
+    if args.config_action == "show":
+        print(json.dumps(load_config(args.config).to_dict(), indent=2, ensure_ascii=False))
+        return 0
+    cfg = load_config(args.config) if (args.config and pathlib.Path(args.config).is_file()) else KitConfig()
+    cfg = _apply_overrides(cfg, args)
+    saved = save_config(cfg, args.config or DEFAULT_CONFIG_PATH)
+    print(f"Saved config to {saved}")
+    print(json.dumps(cfg.to_dict(), indent=2, ensure_ascii=False))
+    return 0
+
+
+def _cmd_plugins(_args: argparse.Namespace) -> int:
+    print(f"Lab532-VisionResearchKit v{__version__} plugins & optional deps\n")
+    print("[MODALITIES]")
+    for m in REGISTRY.list_modalities():
+        print(f"  - {m['name']:10s} {','.join(m['extensions']):34s} {m['description']}")
+    print("\n[TASKS]")
+    tasks = REGISTRY.list_tasks()
+    if not tasks:
+        print("  (none built-in yet — use `vrk new task <name>` or wait for Phase 3)")
+    for t in tasks:
+        print(f"  - {t['name']:16s} {t['description']}")
+    print("\n[OPTIONAL DEPENDENCIES]")
+    for dep in check_optional_deps():
+        tag = "OK     " if dep["available"] else "MISSING"
+        print(f"  [{tag}] {dep['module']:12s} (extra: [{dep['extra']}]) — {dep['purpose']}")
+    return 0
+
+
+def _cmd_preview(args: argparse.Namespace) -> int:
+    p = pathlib.Path(args.path)
+    if not p.exists():
+        print(f"Error: path not found: {p}", file=sys.stderr)
+        return 1
+    mod_name = REGISTRY.detect_modality_for_path(p) if args.modality == "auto" else args.modality
+    adapter = REGISTRY.get_modality(mod_name)
+    load_kw = {}
+    if mod_name == "raw" and args.bayer:
+        load_kw["bayer_pattern"] = args.bayer
+    sample = adapter.load(p, **load_kw)
+    stats = adapter.stats(sample)
+    print(json.dumps(stats, indent=2, ensure_ascii=False))
+    if not args.stats_only and args.output:
+        from .core.viz.grids import save_png
+
+        rgb = adapter.to_preview(sample, ev=args.ev, bayer_pattern=args.bayer or None)
+        out = save_png(rgb, args.output)
+        print(f"Saved preview to {out}")
+    return 0
+
+
+def _cmd_viz_ab(args: argparse.Namespace) -> int:
+    from .core.viz.web_inspector import build_quick_ab_inspector
+
+    dir_a = pathlib.Path(args.dir_a)
+    dir_b = pathlib.Path(args.dir_b)
+    if not dir_a.is_dir() or not dir_b.is_dir():
+        print("Error: both dir_a and dir_b must be existing directories.", file=sys.stderr)
+        return 1
+    exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".npy", ".npz", ".dng", ".h5", ".hdf5"}
+    files_a = sorted(f for f in dir_a.iterdir() if f.is_file() and f.suffix.lower() in exts)
+    map_b: Dict[str, pathlib.Path] = {f.name: f for f in dir_b.iterdir() if f.is_file() and f.suffix.lower() in exts}
+    map_b_stem: Dict[str, pathlib.Path] = {}
+    for f in map_b.values():
+        map_b_stem.setdefault(f.stem, f)
+    pairs: Dict[str, Tuple[pathlib.Path, pathlib.Path]] = {}
+    for fa in files_a:
+        fb = map_b.get(fa.name) or map_b_stem.get(fa.stem)
+        if fb is not None:
+            pairs[fa.stem] = (fa, fb)
+    if not pairs:
+        print("Error: no matching filenames/stems found between directories.", file=sys.stderr)
+        return 1
+    res = build_quick_ab_inspector(
+        args.output,
+        pairs=pairs,
+        label_a=args.label_a,
+        label_b=args.label_b,
+        title=args.title,
+        ev=args.ev,
+    )
+    print(f"Exported {len(pairs)} paired scenes to: {res['index'] if isinstance(res, dict) else res}")
+    return 0
+
+
+def _cmd_new(args: argparse.Namespace) -> int:
+    from .scaffold import scaffold_modality, scaffold_state, scaffold_task
+
+    if args.kind == "state":
+        out = scaffold_state(args.dest)
+        print(f"Created project state template: {out}")
+        return 0
+    if not args.name:
+        print(f"Error: name is required for `vrk new {args.kind}`", file=sys.stderr)
+        return 1
+    res = scaffold_task(args.name, args.dest) if args.kind == "task" else scaffold_modality(args.name, args.dest)
+    print(f"Created {args.kind} plugin: {res['plugin']}")
+    print(f"Created unit test:      {res['test']}")
+    return 0
+
+
+def _cmd_check_repo(args: argparse.Namespace) -> int:
+    from .core.repo_check import scan_repo
+
+    report = scan_repo(args.path, max_file_mb=args.max_mb)
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        status = "PASS" if report["ok"] else "FAIL"
+        print(f"[{status}] Scanned {report['files_scanned']} files under {report['root']} (errors={report['errors']}, warnings={report['warnings']})")
+        for f in report["findings"]:
+            loc = f"{f['file']}:{f['line']}" if f["line"] else str(f["file"])
+            print(f"  [{str(f['severity']).upper():5s}] {f['kind']:15s} {loc} — {f['detail']}")
+    return 0 if report["ok"] else 1
+
+
+def _cmd_roadmap(_args: argparse.Namespace) -> int:
+    print(f"Lab532-VisionResearchKit v{__version__} roadmap:\n")
+    for mod, state, desc in ROADMAP:
+        print(f"  [{state}] {mod:12s} — {desc}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="vrk", description="Lab532-VisionResearchKit CLI.")
+    parser.add_argument("--version", action="version", version=f"Lab532-VisionResearchKit {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_dash = sub.add_parser("dash", help="Launch unified local web dashboard")
+    p_dash.add_argument("--roots", nargs="+", help="Workspace directories to watch")
+    p_dash.add_argument("--host", default=None)
+    p_dash.add_argument("--port", type=int, default=None)
+    p_dash.add_argument("--config", default=None)
+    p_dash.set_defaults(func=_cmd_dash)
+
+    p_status = sub.add_parser("status", help="Show CLI summary of disks, GPUs, tmux, and runs")
+    p_status.add_argument("--roots", nargs="+")
+    p_status.add_argument("--config", default=None)
+    p_status.add_argument("--json", action="store_true")
+    p_status.set_defaults(func=_cmd_status)
+
+    p_cfg = sub.add_parser("config", help="Show or initialize user config")
+    p_cfg.add_argument("config_action", choices=["show", "init"])
+    p_cfg.add_argument("--roots", nargs="+")
+    p_cfg.add_argument("--host", default=None)
+    p_cfg.add_argument("--port", type=int, default=None)
+    p_cfg.add_argument("--config", default=None)
+    p_cfg.set_defaults(func=_cmd_config)
+
+    p_plg = sub.add_parser("plugins", help="List registered modalities, tasks, and optional dependencies")
+    p_plg.set_defaults(func=_cmd_plugins)
+
+    p_prev = sub.add_parser("preview", help="Inspect stats & render preview PNG for any RGB/RAW/Event/Video input")
+    p_prev.add_argument("path")
+    p_prev.add_argument("-o", "--output", default=None)
+    p_prev.add_argument("--modality", default="auto", choices=["auto", "rgb", "raw", "event", "video"])
+    p_prev.add_argument("--ev", type=float, default=0.0)
+    p_prev.add_argument("--bayer", default=None, help="Bayer pattern override (RGGB/BGGR/GRBG/GBRG)")
+    p_prev.add_argument("--stats-only", action="store_true")
+    p_prev.set_defaults(func=_cmd_preview)
+
+    p_viz = sub.add_parser("viz", help="Interactive visualization builders")
+    viz_sub = p_viz.add_subparsers(dest="viz_cmd", required=True)
+    p_ab = viz_sub.add_parser("ab", help="Build offline A/B inspector from two directories")
+    p_ab.add_argument("dir_a")
+    p_ab.add_argument("dir_b")
+    p_ab.add_argument("-o", "--output", required=True)
+    p_ab.add_argument("--label-a", default="A")
+    p_ab.add_argument("--label-b", default="B")
+    p_ab.add_argument("--title", default="A/B Interactive Inspector")
+    p_ab.add_argument("--ev", type=float, default=0.0)
+    p_ab.set_defaults(func=_cmd_viz_ab)
+
+    p_new = sub.add_parser("new", help="Scaffold a custom task, modality, or project_state.yaml")
+    p_new.add_argument("kind", choices=["task", "modality", "state"])
+    p_new.add_argument("name", nargs="?", default=None)
+    p_new.add_argument("--dest", default=None)
+    p_new.set_defaults(func=_cmd_new)
+
+    p_chk = sub.add_parser("check-repo", help="Scan repo for leaked personal paths, IPs, secrets, or large files")
+    p_chk.add_argument("path", nargs="?", default=".")
+    p_chk.add_argument("--max-mb", type=float, default=5.0)
+    p_chk.add_argument("--json", action="store_true")
+    p_chk.set_defaults(func=_cmd_check_repo)
+
+    p_road = sub.add_parser("roadmap", help="Show toolkit roadmap")
+    p_road.set_defaults(func=_cmd_roadmap)
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return int(args.func(args))
+    except KeyboardInterrupt:
+        print("\nInterrupted.", file=sys.stderr)
+        return 130
+    except (ImportError, FileNotFoundError, KeyError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

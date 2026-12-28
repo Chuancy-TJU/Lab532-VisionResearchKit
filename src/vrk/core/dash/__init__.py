@@ -1,10 +1,11 @@
-"""Local experiment dashboard (expdash) module."""
+"""Local experiment dashboard (`vrk dash`) module."""
 from .collectors import (
     build_alerts,
     capture_tmux_pane,
     collect_disks,
     collect_gpus,
     collect_tmux,
+    deduplicate_experiments,
     discover_experiments,
     discover_html_files,
     discover_vis_dirs,
@@ -23,6 +24,7 @@ __all__ = [
     "collect_disks",
     "collect_gpus",
     "collect_tmux",
+    "deduplicate_experiments",
     "discover_experiments",
     "discover_html_files",
     "discover_vis_dirs",

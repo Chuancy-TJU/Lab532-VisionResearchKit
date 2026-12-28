@@ -1,4 +1,4 @@
-"""Allow running via `python3 -m research_kit`."""
+"""Allow running via `python3 -m vrk`."""
 from __future__ import annotations
 
 from .cli import main

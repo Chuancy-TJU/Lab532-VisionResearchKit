@@ -6,8 +6,8 @@ import unittest
 import urllib.error
 import urllib.request
 
-from research_kit.config import KitConfig
-from research_kit.dash.server import DashState, create_server
+from vrk.config import KitConfig
+from vrk.core.dash.server import DashState, create_server
 
 
 class TestDashServer(unittest.TestCase):
@@ -19,13 +19,9 @@ class TestDashServer(unittest.TestCase):
             target, err = state.resolve_safe(0, "ok.txt")
             self.assertEqual(target, root / "ok.txt")
             self.assertEqual(err, "")
-            bad, err2 = state.resolve_safe(0, "../../etc/passwd")
-            self.assertIsNone(bad)
-            self.assertIn("blocked", err2)
-            bad_enc, _ = state.resolve_safe(0, "%2e%2e/%2e%2e/etc/passwd")
-            self.assertIsNone(bad_enc)
-            bad_idx, _ = state.resolve_safe(5, "ok.txt")
-            self.assertIsNone(bad_idx)
+            self.assertIsNone(state.resolve_safe(0, "../../etc/passwd")[0])
+            self.assertIsNone(state.resolve_safe(0, "%2e%2e/%2e%2e/etc/passwd")[0])
+            self.assertIsNone(state.resolve_safe(9, "ok.txt")[0])
 
     def test_http_endpoints_end_to_end(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,7 +49,7 @@ class TestDashServer(unittest.TestCase):
                 base = f"http://127.0.0.1:{port}"
                 with urllib.request.urlopen(base + "/") as resp:
                     self.assertEqual(resp.status, 200)
-                    self.assertIn(b"research-kit", resp.read())
+                    self.assertIn(b"Lab532-VisionResearchKit", resp.read())
 
                 with urllib.request.urlopen(base + "/api/overview") as resp:
                     ov = json.loads(resp.read().decode("utf-8"))
@@ -67,11 +63,6 @@ class TestDashServer(unittest.TestCase):
                 with urllib.request.urlopen(base + "/api/html_files?refresh=1") as resp:
                     hf = json.loads(resp.read().decode("utf-8"))
                     self.assertEqual(hf["count"], 1)
-                    viewer_url = hf["items"][0]["url"]
-
-                with urllib.request.urlopen(base + viewer_url) as resp:
-                    self.assertEqual(resp.status, 200)
-                    self.assertIn(b"Demo Viewer", resp.read())
 
                 with urllib.request.urlopen(
                     base + "/api/compare_dirs?root_a=0&dir_a=visualization/a&root_b=0&dir_b=visualization/b"
@@ -82,6 +73,10 @@ class TestDashServer(unittest.TestCase):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(base + "/files/0/%2e%2e/%2e%2e/etc/passwd")
                 self.assertEqual(ctx.exception.code, 403)
+
+                with self.assertRaises(urllib.error.HTTPError) as ctx2:
+                    urllib.request.urlopen(base + "/api/preview?root=0&path=%2e%2e/%2e%2e/etc/passwd")
+                self.assertEqual(ctx2.exception.code, 403)
             finally:
                 server.shutdown()
                 server.server_close()

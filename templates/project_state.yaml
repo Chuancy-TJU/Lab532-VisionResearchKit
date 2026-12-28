@@ -1,0 +1,20 @@
+# Single source of truth for a research project (copy to your project root).
+project: my_research_project
+modality: raw           # rgb | raw | event | video
+task: denoising         # denoising | super_res | demoire | hdr | raw_compress | video_restore
+
+paths:
+  dataset_root: /path/to/dataset
+  val_manifest: /path/to/val_manifest.jsonl
+  best_checkpoint: /path/to/checkpoints/best.pth
+
+calibration:
+  bayer_pattern: RGGB
+  black_level: 0.0
+  white_level: 16383.0
+  lsc_applied: false
+
+naming_map:
+  # code_identifier -> paper_name / figure_label
+  M0: Baseline
+  Ours: Proposed Method

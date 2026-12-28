@@ -1,4 +1,4 @@
-"""Configuration loading and saving for research-kit."""
+"""Configuration loading and saving for Lab532-VisionResearchKit (`vrk`)."""
 from __future__ import annotations
 
 import dataclasses
@@ -7,7 +7,8 @@ import os
 import pathlib
 from typing import List, Optional
 
-DEFAULT_CONFIG_PATH = pathlib.Path.home() / ".config" / "research-kit" / "config.json"
+DEFAULT_CONFIG_PATH = pathlib.Path.home() / ".config" / "lab532-vrk" / "config.json"
+LEGACY_CONFIG_PATH = pathlib.Path.home() / ".config" / "research-kit" / "config.json"
 
 
 @dataclasses.dataclass
@@ -41,16 +42,19 @@ class KitConfig:
 def _resolve_config_path(config_path: Optional[str | pathlib.Path] = None) -> Optional[pathlib.Path]:
     if config_path:
         return pathlib.Path(os.path.expanduser(str(config_path)))
-    local = pathlib.Path.cwd() / "rkit.json"
-    if local.is_file():
-        return local
+    for local_name in ("vrk.json", "rkit.json"):
+        local = pathlib.Path.cwd() / local_name
+        if local.is_file():
+            return local
     if DEFAULT_CONFIG_PATH.is_file():
         return DEFAULT_CONFIG_PATH
+    if LEGACY_CONFIG_PATH.is_file():
+        return LEGACY_CONFIG_PATH
     return None
 
 
 def load_config(config_path: Optional[str | pathlib.Path] = None) -> KitConfig:
-    """Load config from explicit path, ./rkit.json, ~/.config/research-kit/config.json, or defaults."""
+    """Load config from explicit path, ./vrk.json, ~/.config/lab532-vrk/config.json, or defaults."""
     target = _resolve_config_path(config_path)
     if target is None or not target.is_file():
         return KitConfig()
@@ -60,8 +64,7 @@ def load_config(config_path: Optional[str | pathlib.Path] = None) -> KitConfig:
         raise ValueError(f"Invalid config JSON in {target}: expected object")
     valid_fields = {f.name for f in dataclasses.fields(KitConfig)}
     filtered = {k: v for k, v in data.items() if k in valid_fields}
-    cfg = KitConfig(**filtered)
-    return cfg
+    return KitConfig(**filtered)
 
 
 def save_config(cfg: KitConfig, config_path: Optional[str | pathlib.Path] = None) -> pathlib.Path:

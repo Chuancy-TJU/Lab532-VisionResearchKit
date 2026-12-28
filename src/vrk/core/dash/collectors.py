@@ -1,4 +1,4 @@
-"""Failure-tolerant system and artifact collectors for expdash."""
+"""Failure-tolerant system and artifact collectors for `vrk dash`."""
 from __future__ import annotations
 
 import os
@@ -25,7 +25,9 @@ _PRUNE_DIRS = {
     ".cache",
 }
 _VIS_PARENT_HINTS = {"visualization", "visualizations", "vis", "results", "outputs", "figures", "preview"}
-_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+_STANDARD_IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+_MODAL_EXTS = {".npz", ".npy", ".dng", ".arw", ".cr2", ".nef", ".h5", ".hdf5"}
+_PREVIEWABLE_EXTS = _STANDARD_IMG_EXTS | _MODAL_EXTS
 _TMUX_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
@@ -38,13 +40,7 @@ _STATUS_PRIORITY = {"error": 0, "running": 1, "stalled": 2, "idle": 3, "complete
 
 def _safe_run(cmd: Sequence[str], timeout: float = 5.0) -> Tuple[int, str, str]:
     try:
-        proc = subprocess.run(
-            list(cmd),
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
+        proc = subprocess.run(list(cmd), capture_output=True, text=True, timeout=timeout, check=False)
         return proc.returncode, proc.stdout, proc.stderr
     except FileNotFoundError:
         return 127, "", f"command not found: {cmd[0]}"
@@ -69,7 +65,6 @@ def _to_float(raw: str) -> Optional[float]:
 
 
 def collect_gpus() -> Dict[str, Any]:
-    """Query NVIDIA GPUs and running compute processes via nvidia-smi."""
     rc, out, err = _safe_run(
         [
             "nvidia-smi",
@@ -106,11 +101,7 @@ def collect_gpus() -> Dict[str, Any]:
         by_uuid[gpu["uuid"]] = gpu
 
     rc_p, out_p, _ = _safe_run(
-        [
-            "nvidia-smi",
-            "--query-compute-apps=gpu_uuid,pid,process_name,used_memory",
-            "--format=csv,noheader,nounits",
-        ]
+        ["nvidia-smi", "--query-compute-apps=gpu_uuid,pid,process_name,used_memory", "--format=csv,noheader,nounits"]
     )
     if rc_p == 0:
         for line in out_p.splitlines():
@@ -120,25 +111,14 @@ def collect_gpus() -> Dict[str, Any]:
             target = by_uuid.get(parts[0])
             if target is not None:
                 target["processes"].append(
-                    {
-                        "pid": _to_int(parts[1]),
-                        "name": os.path.basename(parts[2]),
-                        "cmd": parts[2],
-                        "mem_mib": _to_int(parts[3]),
-                    }
+                    {"pid": _to_int(parts[1]), "name": os.path.basename(parts[2]), "cmd": parts[2], "mem_mib": _to_int(parts[3])}
                 )
     return {"available": True, "gpus": gpus, "error": None}
 
 
 def collect_tmux() -> Dict[str, Any]:
-    """List tmux sessions safely."""
     rc, out, err = _safe_run(
-        [
-            "tmux",
-            "list-sessions",
-            "-F",
-            "#{session_name}\t#{session_windows}\t#{session_attached}\t#{session_activity}",
-        ]
+        ["tmux", "list-sessions", "-F", "#{session_name}\t#{session_windows}\t#{session_attached}\t#{session_activity}"]
     )
     if rc != 0:
         msg = (err or out).strip()
@@ -164,7 +144,6 @@ def collect_tmux() -> Dict[str, Any]:
 
 
 def capture_tmux_pane(session_name: str, lines: int = 40) -> Dict[str, Any]:
-    """Safely capture tail lines from a tmux session pane."""
     if not _TMUX_NAME_RE.match(session_name):
         return {"ok": False, "session": session_name, "lines": [], "error": "invalid session name"}
     clamped = max(5, min(int(lines), 300))
@@ -196,7 +175,6 @@ def collect_disks(
     warn_pct: float = 90.0,
     crit_pct: float = 95.0,
 ) -> List[Dict[str, Any]]:
-    """Collect disk usage deduplicated by filesystem device ID."""
     by_dev: Dict[int, Dict[str, Any]] = {}
     gb = float(1024 ** 3)
     for raw in paths:
@@ -250,8 +228,50 @@ def _walk_limited(root: pathlib.Path, max_depth: int, prune_data: bool = False):
         yield cur, filenames
 
 
+def deduplicate_experiments(runs: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Remove mirrored wrapper/queue logs that duplicate a canonical experiment directory's metrics."""
+    grouped: Dict[Tuple[Any, ...], List[Dict[str, Any]]] = {}
+    passthrough: List[Dict[str, Any]] = []
+    for r in runs:
+        cur_iter = r.get("iter")
+        eta = r.get("eta")
+        latest = r.get("latest_metrics") or {}
+        if cur_iter is None or not latest:
+            passthrough.append(r)
+            continue
+        top_sig = tuple(sorted((k, str(v)) for k, v in list(latest.items())[:2]))
+        sig = (cur_iter, eta or "", top_sig)
+        grouped.setdefault(sig, []).append(r)
+
+    kept: List[Dict[str, Any]] = list(passthrough)
+    for items in grouped.values():
+        if len(items) == 1:
+            kept.append(items[0])
+            continue
+        # Prefer canonical experiment dirs (with *.yml or models/), then known total_iter, then more points
+        items_sorted = sorted(
+            items,
+            key=lambda x: (
+                1 if x.get("is_canonical_exp") else 0,
+                1 if x.get("total_iter") is not None else 0,
+                int(x.get("num_points") or 0),
+                float(x.get("mtime") or 0.0),
+            ),
+            reverse=True,
+        )
+        winner = items_sorted[0]
+        if winner.get("is_canonical_exp") or any(not it.get("is_canonical_exp") for it in items_sorted[1:]):
+            kept.append(winner)
+            for other in items_sorted[1:]:
+                # Keep distinct canonical experiments that merely happen to share identical numbers
+                if other.get("is_canonical_exp") and winner.get("is_canonical_exp") and other["name"] != winner["name"]:
+                    kept.append(other)
+        else:
+            kept.extend(items_sorted)
+    return kept
+
+
 def discover_experiments(roots: Sequence[str], max_depth: int = 6) -> List[Dict[str, Any]]:
-    """Discover experiment directories containing training logs."""
     now = time.time()
     seen_logs = set()
     runs: List[Dict[str, Any]] = []
@@ -266,7 +286,6 @@ def discover_experiments(roots: Sequence[str], max_depth: int = 6) -> List[Dict[
                     candidates.append(cur / fn)
             if not candidates:
                 continue
-            # Pick the most recently modified log per experiment directory
             candidates.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0.0, reverse=True)
             chosen = candidates[0].resolve()
             if str(chosen) in seen_logs:
@@ -280,6 +299,7 @@ def discover_experiments(roots: Sequence[str], max_depth: int = 6) -> List[Dict[
             except OSError:
                 continue
 
+    runs = deduplicate_experiments(runs)
     runs.sort(key=lambda r: (_STATUS_PRIORITY.get(r["status"], 9), -r["mtime"]))
     return runs
 
@@ -297,12 +317,7 @@ def _extract_html_title(path: pathlib.Path) -> str:
     return title[:120] if title else path.stem
 
 
-def discover_html_files(
-    roots: Sequence[str],
-    max_depth: int = 6,
-    force: bool = False,
-) -> List[Dict[str, Any]]:
-    """Index generated HTML viewers under watched roots (cached briefly)."""
+def discover_html_files(roots: Sequence[str], max_depth: int = 6, force: bool = False) -> List[Dict[str, Any]]:
     norm_roots = tuple(str(pathlib.Path(os.path.expanduser(str(r))).resolve()) for r in roots)
     key = (norm_roots, max_depth)
     now = time.time()
@@ -317,8 +332,8 @@ def discover_html_files(
         if not root.is_dir():
             continue
         for cur, filenames in _walk_limited(root, max_depth=max_depth, prune_data=False):
-            # Exclude research-kit's own dashboard template
-            if "research-kit/src/research_kit/dash/static" in cur.as_posix():
+            posix_cur = cur.as_posix()
+            if "core/dash/static" in posix_cur or "core/viz/templates" in posix_cur:
                 continue
             for fn in filenames:
                 if not fn.lower().endswith(".html"):
@@ -346,12 +361,7 @@ def discover_html_files(
     return items
 
 
-def discover_vis_dirs(
-    roots: Sequence[str],
-    max_depth: int = 7,
-    force: bool = False,
-) -> List[Dict[str, Any]]:
-    """Find image directories under visualization/results/outputs/figures hints."""
+def discover_vis_dirs(roots: Sequence[str], max_depth: int = 7, force: bool = False) -> List[Dict[str, Any]]:
     norm_roots = tuple(str(pathlib.Path(os.path.expanduser(str(r))).resolve()) for r in roots)
     key = (norm_roots, max_depth)
     now = time.time()
@@ -369,9 +379,10 @@ def discover_vis_dirs(
             rel_parts = cur.relative_to(root).parts
             if not any(part.lower() in _VIS_PARENT_HINTS or part.lower().startswith("vis") for part in rel_parts):
                 continue
-            imgs = [fn for fn in filenames if pathlib.Path(fn).suffix.lower() in _IMAGE_EXTS]
-            if not imgs:
+            items = [fn for fn in filenames if pathlib.Path(fn).suffix.lower() in _PREVIEWABLE_EXTS]
+            if not items:
                 continue
+            has_modal = any(pathlib.Path(fn).suffix.lower() in _MODAL_EXTS for fn in items)
             try:
                 mtime = cur.stat().st_mtime
             except OSError:
@@ -381,7 +392,8 @@ def discover_vis_dirs(
                     "root_idx": root_idx,
                     "root": rstr,
                     "rel_dir": cur.relative_to(root).as_posix(),
-                    "image_count": len(imgs),
+                    "image_count": len(items),
+                    "has_modal_files": has_modal,
                     "mtime": mtime,
                 }
             )
@@ -393,18 +405,29 @@ def discover_vis_dirs(
 def pair_vis_dirs(
     dir_a: pathlib.Path,
     dir_b: pathlib.Path,
-    url_prefix_a: str,
-    url_prefix_b: str,
+    root_a: int,
+    rel_a: str,
+    root_b: int,
+    rel_b: str,
 ) -> Dict[str, Any]:
-    """Match images between two directories by exact filename, falling back to stem."""
-    files_a = sorted(f for f in dir_a.iterdir() if f.is_file() and f.suffix.lower() in _IMAGE_EXTS)
-    files_b = sorted(f for f in dir_b.iterdir() if f.is_file() and f.suffix.lower() in _IMAGE_EXTS)
+    """Match previewable files (RGB/RAW/Event/NPZ/NPY/DNG/H5) between two directories."""
+    from urllib.parse import quote
+
+    files_a = sorted(f for f in dir_a.iterdir() if f.is_file() and f.suffix.lower() in _PREVIEWABLE_EXTS)
+    files_b = sorted(f for f in dir_b.iterdir() if f.is_file() and f.suffix.lower() in _PREVIEWABLE_EXTS)
     map_b_name = {f.name: f for f in files_b}
     map_b_stem: Dict[str, pathlib.Path] = {}
     for f in files_b:
         map_b_stem.setdefault(f.stem, f)
 
-    pairs: List[Dict[str, str]] = []
+    def _url(r_idx: int, rel_dir: str, fname: str) -> Tuple[str, bool]:
+        rel_file = f"{rel_dir.strip('/')}/{fname}"
+        is_modal = pathlib.Path(fname).suffix.lower() in _MODAL_EXTS
+        if is_modal:
+            return f"/api/preview?root={r_idx}&path={quote(rel_file, safe='/')}&modality=auto", True
+        return f"/files/{r_idx}/{quote(rel_file, safe='/')}", False
+
+    pairs: List[Dict[str, Any]] = []
     used_b = set()
     unmatched_a = 0
     for fa in files_a:
@@ -415,13 +438,16 @@ def pair_vis_dirs(
                 fb = cand
         if fb is not None:
             used_b.add(fb.name)
+            url_a, mod_a = _url(root_a, rel_a, fa.name)
+            url_b, mod_b = _url(root_b, rel_b, fb.name)
             pairs.append(
                 {
                     "name": fa.stem,
                     "file_a": fa.name,
                     "file_b": fb.name,
-                    "url_a": f"{url_prefix_a.rstrip('/')}/{fa.name}",
-                    "url_b": f"{url_prefix_b.rstrip('/')}/{fb.name}",
+                    "url_a": url_a,
+                    "url_b": url_b,
+                    "is_modal": bool(mod_a or mod_b),
                 }
             )
         else:
@@ -440,49 +466,18 @@ def build_alerts(
     gpus: Dict[str, Any],
     experiments: Sequence[Dict[str, Any]],
 ) -> List[Dict[str, str]]:
-    """Aggregate actionable warnings from disks, GPUs, and training runs."""
     alerts: List[Dict[str, str]] = []
     for d in disks:
         if d["level"] == "crit":
-            alerts.append(
-                {
-                    "level": "crit",
-                    "source": f"disk:{','.join(d['labels'])}",
-                    "message": f"Only {d['free_gb']:.1f} GB free ({d['used_pct']:.1f}% used)",
-                }
-            )
+            alerts.append({"level": "crit", "source": f"disk:{','.join(d['labels'])}", "message": f"Only {d['free_gb']:.1f} GB free ({d['used_pct']:.1f}% used)"})
         elif d["level"] == "warn":
-            alerts.append(
-                {
-                    "level": "warn",
-                    "source": f"disk:{','.join(d['labels'])}",
-                    "message": f"Low space: {d['free_gb']:.1f} GB free ({d['used_pct']:.1f}% used)",
-                }
-            )
+            alerts.append({"level": "warn", "source": f"disk:{','.join(d['labels'])}", "message": f"Low space: {d['free_gb']:.1f} GB free ({d['used_pct']:.1f}% used)"})
     for g in gpus.get("gpus", []):
         if g.get("idle_with_vram"):
-            alerts.append(
-                {
-                    "level": "warn",
-                    "source": f"gpu:{g['index']}",
-                    "message": f"GPU {g['index']} holds {g['mem_used_mib']} MiB VRAM at {g['util_pct']}% util (possible hang/DataLoader stall)",
-                }
-            )
+            alerts.append({"level": "warn", "source": f"gpu:{g['index']}", "message": f"GPU {g['index']} holds {g['mem_used_mib']} MiB VRAM at {g['util_pct']}% util (possible hang/DataLoader stall)"})
     for exp in experiments:
         if exp["status"] == "error":
-            alerts.append(
-                {
-                    "level": "crit",
-                    "source": f"run:{exp['name']}",
-                    "message": exp.get("status_reason") or "Error detected in training log",
-                }
-            )
+            alerts.append({"level": "crit", "source": f"run:{exp['name']}", "message": exp.get("status_reason") or "Error detected in training log"})
         elif exp["status"] == "stalled":
-            alerts.append(
-                {
-                    "level": "warn",
-                    "source": f"run:{exp['name']}",
-                    "message": exp.get("status_reason") or "Training log stopped updating",
-                }
-            )
+            alerts.append({"level": "warn", "source": f"run:{exp['name']}", "message": exp.get("status_reason") or "Training log stopped updating"})
     return alerts

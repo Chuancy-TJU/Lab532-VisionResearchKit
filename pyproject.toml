@@ -3,24 +3,28 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "research-kit"
-version = "0.1.0"
-description = "Personal ML/CV research engineering toolkit (expdash, visual-qc, data-passport, tex-lint, paperfig, ai-debate)"
+name = "lab532-vision-research-kit"
+version = "0.2.0"
+description = "Lab532-VisionResearchKit: zero-invasive, AI-native research toolkit for computational imaging & low-level vision (RGB/HDR, RAW, Event, Video)"
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = []
 
 [project.optional-dependencies]
 viz = ["numpy", "pillow", "scipy"]
+plots = ["matplotlib"]
+raw = ["rawpy"]
+event = ["h5py"]
 pdf = ["pymupdf"]
 yaml = ["pyyaml"]
-all = ["numpy", "pillow", "scipy", "pymupdf", "pyyaml"]
+all = ["numpy", "pillow", "scipy", "matplotlib", "rawpy", "h5py", "pymupdf", "pyyaml"]
 
 [project.scripts]
-rkit = "research_kit.cli:main"
+vrk = "vrk.cli:main"
+rkit = "vrk.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-research_kit = ["dash/static/*"]
+vrk = ["core/dash/static/*", "core/viz/templates/*"]

@@ -1,87 +1,104 @@
-# research-kit
+# Lab532-VisionResearchKit (`vrk`)
 
-Cross-project personal ML/CV research engineering toolkit designed to stay synced across machines via a private GitHub repository.
+面向计算成像与底层视觉实验室的**零侵入、轻量级、AI-Native 科研工具包**，覆盖 **RGB/HDR、RAW、Event、Video** 四种模态与去噪、超分、去摩尔纹、HDR、RAW 压缩、视频恢复等任务。
 
-- **Zero mandatory dependencies** for core CLI and `expdash` (pure Python 3.9+ standard library).
-- **Zero external CDNs** in web UIs (works completely offline and over SSH port-forwarding).
-- **Works even without `pip`** via `./bin/rkit`.
+> **设计原则**：不侵入训练框架（不改 `train.py`）· 核心层零依赖 · 公共底座与任务代码严格分层 · 零外网 CDN · 内置 `AGENTS.md` 方便每位同学用 AI 秒速扩展。
 
 ---
 
-## Multi-Device Sync & Install
+## 快速安装与本地维护（只读拉取 → 本机扩展）
 
 ```bash
-git clone git@github.com:Chuancy-TJU/research-kit.git
-cd research-kit
+git clone https://github.com/Chuancy-TJU/Lab532-VisionResearchKit.git
+cd Lab532-VisionResearchKit
 
-# Option A: zero-install launcher (works with bare system python3)
-./bin/rkit --help
+# 方案 A：零安装直接用（裸系统 python3 即可运行 dash/status/new/check-repo）
+./bin/vrk --help
 
-# Option B: editable install into a virtualenv
+# 方案 B：安装为可编辑包（按需勾选可选依赖）
 pip install --no-build-isolation --no-deps -e .
-rkit --help
+# 按需安装模态与绘图依赖：
+pip install -e ".[viz,plots]"       # numpy + pillow + scipy + matplotlib
+pip install -e ".[raw,event]"       # rawpy (.dng) + h5py (.h5 event)
 ```
 
-To update on another device:
+> 个人目录配置默认存于本机 `~/.config/lab532-vrk/config.json`，仓库内不包含任何个人路径或数据。
 
-```bash
-git pull --ff-only
+---
+
+## 四层目录结构（复用代码 vs 任务特定代码）
+
+```text
+Lab532-VisionResearchKit/
+├── src/vrk/
+│   ├── core/            # 【复用层】100% 任务/模态无关（dash / viz / repo_check / 后续 qc, passport, paper, hw, debate）
+│   ├── modalities/      # 【模态层】rgb / raw (+极简可控 ISP) / event / video 统一 IO、预览与物理体检
+│   ├── tasks/           # 【任务层】TaskPlugin 接口契约 + 后续内置任务插件
+│   ├── registry.py      # 统一插件注册中心与可选依赖探测
+│   ├── scaffold.py      # AI-Native 插件脚手架 (`vrk new`)
+│   └── cli.py           # 统一入口 `vrk`
+├── templates/           # task / modality / project_state.yaml 蓝图
+├── AGENTS.md            # 给每位同学的 AI 助手看的扩展规范
+└── tests/               # 裸 Python & 完整依赖双环境测试
 ```
 
 ---
 
-## Quickstart: `rkit dash` / `rkit status` (Milestone 1)
-
-### 1. Initialize default watched roots (once per machine)
+## 常用命令速查
 
 ```bash
-rkit config init --roots /data/xsb/moirecore-dualgt-training /data/xsb/NLM --port 8765
-```
+# 1. 配置监控目录（每台机器一次）并查看终端速览
+vrk config init --roots /path/to/project_a /path/to/project_b --port 8765
+vrk status
 
-### 2. Fast terminal status check
-
-```bash
-rkit status
-rkit status --json
-```
-
-### 3. Persistent local dashboard (in named `tmux`)
-
-```bash
-tmux new-session -d -s rkit-dash "rkit dash --port 8765"
-tmux attach -t rkit-dash
-```
-
-On your local laptop, forward the single fixed port once:
-
-```bash
+# 2. 在 tmux 中常驻启动统一观测台（固定单端口长期复用）
+tmux new-session -d -s vrk-dash "vrk dash --port 8765"
+# 本地电脑终端执行一次端口转发：
 ssh -N -L 8765:127.0.0.1:8765 <user>@<server>
+# 浏览器打开 http://127.0.0.1:8765/
+
+# 3. 查看已注册模态、任务与可选依赖状态
+vrk plugins
+
+# 4. 单文件多模态体检 & 预览导出（RGB/HDR, RAW .npz/.dng, Event .npz/.h5, Video 目录）
+vrk preview sample_raw.npz --ev 1.0 --bayer RGGB -o preview.png
+vrk preview events.npz --stats-only
+
+# 5. 一行生成离线 A/B 交互对比网页（拉杆 / 闪切 / 网格同步 / 像素探针 / 导出 PNG）
+vrk viz ab /path/to/baseline_dir /path/to/new_dir -o outputs/compare_ab/ --label-a Baseline --label-b Ours
+
+# 6. 用脚手架 1 秒新建自定义插件（配合 AGENTS.md 交给 AI 完善）
+vrk new task lowlight_event
+vrk new modality thermal
+vrk new state
+
+# 7. 提交/分享前防泄密自检（拦截个人绝对路径、硬编码 IP、密钥、大文件）
+vrk check-repo .
 ```
 
-Then open `http://127.0.0.1:8765/`.
+---
 
-### Features in `expdash`
-- **Overview**: Disk alerts (deduplicated by mount device), NVIDIA GPU util/VRAM/PIDs (flags idle GPU holding >2 GiB VRAM as possible hang), clickable `tmux` session tails, and training run table with status (`running`, `stalled`, `error`, `completed`, `idle`), progress, ETA, and log tail drawer.
-- **Training Curves**: Multi-run overlay inline SVG chart supporting BasicSR logs, JSONL, and `key=value` logs, with EMA smoothing, Log-Y toggle, and crosshair hover tooltip.
-- **HTML Viewers**: Automatic index of `moire_viz` / experiment HTML files under watched roots (one-click open, no temporary `http.server` needed).
-- **Instant A/B Compare**: Pick any two image directories for zero-script split-slider & blink comparison (`Space` toggle, `←`/`→` scene step, `1×/2×/3×` zoom, pixelated rendering).
+## 交互式检视引擎 (`vrk.core.viz`)
+
+- **零 `cv2` 依赖、零外网 CDN**：仅需 `numpy` + `pillow`（`matplotlib` 仅在绘图/静态多宫格函数内按需导入）。
+- **三种对比模式**：`拉杆对比`、`闪切对比 (Space)`、**`网格同步 (G)`**（2×2 / 1×N 同步缩放平移）。
+- **科研辅助控件**：`1×/2×/3×` 缩放、`像素锐化`、**鼠标悬停像素 RGB 探针**、**一键导出当前视图 PNG**。
+- **内置体积护栏**：默认 WebP 压缩 + 分场景拆分（`export_default()` / `export_per_scene()` ≤ 2.0 MB/场景，`export_standalone()` ≤ 4.0 MB）。
 
 ---
 
-## Roadmap
+## 路线图
 
-| Command | Status | Description |
+| 阶段 | 模块 | 状态 |
 | :--- | :--- | :--- |
-| `rkit dash` / `status` | **DONE** | Unified local dashboard (GPU, tmux, disks, curves, HTML hub, instant A/B) |
-| `rkit qc` | PLAN | Task-agnostic dynamic anomaly & regression miner (Top-K worst / most changed) |
-| `rkit passport` | PLAN | Dataset lineage passport (BLC/LSC/Bayer/stats/split hash) & release packer |
-| `rkit texlint` | PLAN | Deterministic LaTeX static checker + JSON table numeric cross-verifier |
-| `rkit paperfig` | PLAN | Declarative vector figure helpers + rendered figure lint gate |
-| `rkit debate` | PLAN | Assumption-ledger 2-round dual-AI falsification & divergence brief |
+| Phase 1 | `core/dash` v0.1（GPU/tmux/磁盘/曲线/HTML 聚合/A-B） | **DONE** |
+| Phase 2 | 更名 `Lab532-VisionResearchKit` + 四层架构 + `core/viz`（零 cv2 + 网格/探针/快照）+ `modalities/`（RGB/RAW/Event/Video）+ `vrk dash` v0.2（日志去重 + 在线 EV 预览）+ `new` / `check-repo` / `AGENTS.md` | **DONE** |
+| Phase 3 | `core/qc`（动态 Worst-K 异常挖掘）+ `core/passport`（血缘护照与账本）+ 内置任务插件（denoising / super_res / demoire / hdr / raw_compress / video_restore） | PLAN |
+| Phase 4 | `core/paper`（tex_lint / paperfig 机审 / slide_kit / bench_card）+ `core/hw`（算子/FPGA 体检）+ `core/debate`（2 轮熔断双 AI 评审） | PLAN |
 
 ---
 
-## Tests
+## 测试
 
 ```bash
 PYTHONPATH=src python3 -m unittest discover -s tests -v
