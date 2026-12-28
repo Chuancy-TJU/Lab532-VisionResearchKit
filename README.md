@@ -72,7 +72,19 @@ vrk new task lowlight_event
 vrk new modality thermal
 vrk new state
 
-# 7. 提交/分享前防泄密自检（拦截个人绝对路径、硬编码 IP、密钥、大文件）
+# 7. 动态 Worst-K / Top-Regression 质检（无需固化坏例名单）
+vrk qc /path/to/pred_dir --baseline /path/to/base_dir --gt /path/to/gt_dir --task demoire -o outputs/qc_demo/
+
+# 8. 数据集血缘护照 & 跨训练集/测试集防口径事故校验 & 合作者打包
+vrk passport create /path/to/dataset --modality raw --bayer RGGB --lsc-applied --white-level 16383
+vrk passport verify /path/to/test_dataset --ref /path/to/train_dataset/passport.json
+vrk passport pack /path/to/project -o release.tar.gz --checkpoints weights/best.pt
+
+# 9. 实验账本（纯文本 JSONL，用于论文溯源与 Rebuttal）
+vrk ledger add ledger.jsonl --name ExpA --task demoire --paper-ref "Table 1" --metric psnr=32.45 ssim=0.951
+vrk ledger export ledger.jsonl -o paper_table.md
+
+# 10. 提交/分享前防泄密自检（拦截个人绝对路径、硬编码 IP、密钥、大文件）
 vrk check-repo .
 ```
 
@@ -93,7 +105,7 @@ vrk check-repo .
 | :--- | :--- | :--- |
 | Phase 1 | `core/dash` v0.1（GPU/tmux/磁盘/曲线/HTML 聚合/A-B） | **DONE** |
 | Phase 2 | 更名 `Lab532-VisionResearchKit` + 四层架构 + `core/viz`（零 cv2 + 网格/探针/快照）+ `modalities/`（RGB/RAW/Event/Video）+ `vrk dash` v0.2（日志去重 + 在线 EV 预览）+ `new` / `check-repo` / `AGENTS.md` | **DONE** |
-| Phase 3 | `core/qc`（动态 Worst-K 异常挖掘）+ `core/passport`（血缘护照与账本）+ 内置任务插件（denoising / super_res / demoire / hdr / raw_compress / video_restore） | PLAN |
+| Phase 3 | `core/qc`（动态 Worst-K 异常挖掘）+ `core/passport`（血缘护照/账本/打包）+ 6 个内置任务插件（`denoising` / `super_res` / `demoire` / `hdr` / `raw_compress` / `video_restore`） | **DONE** |
 | Phase 4 | `core/paper`（tex_lint / paperfig 机审 / slide_kit / bench_card）+ `core/hw`（算子/FPGA 体检）+ `core/debate`（2 轮熔断双 AI 评审） | PLAN |
 
 ---

@@ -5,7 +5,7 @@ import argparse
 import json
 import pathlib
 import sys
-from typing import Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 from . import __version__
 from .config import DEFAULT_CONFIG_PATH, KitConfig, load_config, save_config
@@ -15,11 +15,12 @@ ROADMAP = [
     ("dash", "DONE", "Unified local dashboard (GPU, tmux, disks, curves, HTML hub, multi-modal A/B)"),
     ("viz", "DONE", "Zero-cv2 / zero-CDN interactive inspector (Slider, Blink, Multi-Grid, Probe, PNG export)"),
     ("modalities", "DONE", "Unified adapters for RGB/HDR, RAW (+minimal ISP), Event, and Video"),
+    ("tasks", "DONE", "6 built-in plugins: denoising, super_res, demoire, hdr, raw_compress, video_restore"),
+    ("qc", "DONE", "Task-agnostic dynamic anomaly & regression miner (Top-K worst / most regressed)"),
+    ("passport", "DONE", "Dataset lineage passport (BLC/LSC/Bayer/stats/split hash) & release packer"),
+    ("ledger", "DONE", "Append-only experiment ledger (`ledger.jsonl`) & Markdown table exporter"),
     ("new", "DONE", "AI-native scaffolder for custom tasks, modalities, and project_state.yaml"),
     ("check-repo", "DONE", "Sharing-hygiene scanner (personal paths, hardcoded IPs, secrets, large files)"),
-    ("qc", "PLAN", "Task-agnostic dynamic anomaly & regression miner (Top-K worst / most changed)"),
-    ("passport", "PLAN", "Dataset lineage passport (BLC/LSC/Bayer/stats/split hash) & release packer"),
-    ("tasks", "PLAN", "Built-in plugins: denoising, super_res, demoire, hdr, raw_compress, video_restore"),
     ("paper", "PLAN", "tex_lint + JSON table verifier, paperfig lint, slide_kit, bench_card"),
     ("hw", "PLAN", "Model Params/MACs/latency & FPGA/edge operator friendliness profiler"),
     ("debate", "PLAN", "Assumption-ledger 2-round dual-AI falsification & divergence brief"),
@@ -34,6 +35,20 @@ def _apply_overrides(cfg: KitConfig, args: argparse.Namespace) -> KitConfig:
     if getattr(args, "port", None) is not None:
         cfg.port = int(args.port)
     return cfg
+
+
+def _parse_kv_pairs(raw_items: Optional[Sequence[str]]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for item in raw_items or ():
+        if "=" not in item:
+            raise ValueError(f"Expected key=value, got '{item}'")
+        k, v = item.split("=", 1)
+        k = k.strip()
+        try:
+            out[k] = float(v)
+        except ValueError:
+            out[k] = v
+    return out
 
 
 def _cmd_status(args: argparse.Namespace) -> int:
@@ -116,11 +131,8 @@ def _cmd_plugins(_args: argparse.Namespace) -> int:
     for m in REGISTRY.list_modalities():
         print(f"  - {m['name']:10s} {','.join(m['extensions']):34s} {m['description']}")
     print("\n[TASKS]")
-    tasks = REGISTRY.list_tasks()
-    if not tasks:
-        print("  (none built-in yet — use `vrk new task <name>` or wait for Phase 3)")
-    for t in tasks:
-        print(f"  - {t['name']:16s} {t['description']}")
+    for t in REGISTRY.list_tasks():
+        print(f"  - {t['name']:15s} [{','.join(t['modalities'])}] {t['description']}")
     print("\n[OPTIONAL DEPENDENCIES]")
     for dep in check_optional_deps():
         tag = "OK     " if dep["available"] else "MISSING"
@@ -135,12 +147,9 @@ def _cmd_preview(args: argparse.Namespace) -> int:
         return 1
     mod_name = REGISTRY.detect_modality_for_path(p) if args.modality == "auto" else args.modality
     adapter = REGISTRY.get_modality(mod_name)
-    load_kw = {}
-    if mod_name == "raw" and args.bayer:
-        load_kw["bayer_pattern"] = args.bayer
+    load_kw = {"bayer_pattern": args.bayer} if (mod_name == "raw" and args.bayer) else {}
     sample = adapter.load(p, **load_kw)
-    stats = adapter.stats(sample)
-    print(json.dumps(stats, indent=2, ensure_ascii=False))
+    print(json.dumps(adapter.stats(sample), indent=2, ensure_ascii=False))
     if not args.stats_only and args.output:
         from .core.viz.grids import save_png
 
@@ -153,8 +162,7 @@ def _cmd_preview(args: argparse.Namespace) -> int:
 def _cmd_viz_ab(args: argparse.Namespace) -> int:
     from .core.viz.web_inspector import build_quick_ab_inspector
 
-    dir_a = pathlib.Path(args.dir_a)
-    dir_b = pathlib.Path(args.dir_b)
+    dir_a, dir_b = pathlib.Path(args.dir_a), pathlib.Path(args.dir_b)
     if not dir_a.is_dir() or not dir_b.is_dir():
         print("Error: both dir_a and dir_b must be existing directories.", file=sys.stderr)
         return 1
@@ -172,24 +180,155 @@ def _cmd_viz_ab(args: argparse.Namespace) -> int:
     if not pairs:
         print("Error: no matching filenames/stems found between directories.", file=sys.stderr)
         return 1
-    res = build_quick_ab_inspector(
-        args.output,
-        pairs=pairs,
-        label_a=args.label_a,
-        label_b=args.label_b,
-        title=args.title,
-        ev=args.ev,
-    )
+    res = build_quick_ab_inspector(args.output, pairs=pairs, label_a=args.label_a, label_b=args.label_b, title=args.title, ev=args.ev)
     print(f"Exported {len(pairs)} paired scenes to: {res['index'] if isinstance(res, dict) else res}")
     return 0
+
+
+def _cmd_qc(args: argparse.Namespace) -> int:
+    from .core.qc import run_qc
+
+    report = run_qc(
+        pred_dir=args.pred_dir,
+        task=args.task,
+        baseline_dir=args.baseline,
+        gt_dir=args.gt,
+        modality=args.modality,
+        primary_metric=args.primary_metric,
+        top_k=args.top_k,
+        out_dir=args.output,
+        ev=args.ev,
+        build_html=not args.no_html,
+        label_pred=args.label_pred,
+        label_baseline=args.label_baseline,
+    )
+    if args.json:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+        return 0
+    print(f"=== VRK Dynamic QC ({report['task']}, n={report['num_samples']}) ===")
+    for k, st in report["aggregate_metrics"].items():
+        print(f"  {k:22s} mean={st['mean']:.4f} median={st['median']:.4f} p10={st['p10']:.4f}")
+    if report["diagnostic_counts"]:
+        print("Diagnostics:", ", ".join(f"{k}={v}" for k, v in sorted(report["diagnostic_counts"].items())))
+    top_list = report["worst_regressions"] if report.get("baseline_dir") else report["worst_samples"]
+    label = "Top Worst Regressions" if report.get("baseline_dir") else "Top Worst Anomalies"
+    print(f"\n[{label}]")
+    for r in top_list:
+        tags = ",".join(d["code"] for d in r["diagnostics"]) or "-"
+        print(f"  - {r['sample_id']:24s} anom={r['anomaly_score']:.2f} reg={r['regression_score']:+.3f} [{tags}]")
+    if report.get("summary_md"):
+        print(f"\nSummary: {report['summary_md']}")
+    if report.get("inspector_index"):
+        print(f"Inspector: {report['inspector_index']}")
+    return 0
+
+
+def _cmd_passport(args: argparse.Namespace) -> int:
+    from .core.passport import compute_file_sha256, create_passport, pack_release, verify_passport
+
+    if args.passport_cmd == "create":
+        cal: Dict[str, Any] = {}
+        if args.bayer:
+            cal["bayer_pattern"] = args.bayer.upper()
+        if args.lsc_applied:
+            cal["lsc_applied"] = True
+        elif args.no_lsc:
+            cal["lsc_applied"] = False
+        if args.lsc_table:
+            cal["lsc_table_sha256"] = compute_file_sha256(args.lsc_table)
+        if args.black_level is not None:
+            cal["black_level"] = args.black_level
+        if args.white_level is not None:
+            cal["white_level"] = args.white_level
+        pp = create_passport(
+            args.dataset_dir,
+            modality=args.modality,
+            name=args.name,
+            calibration=cal,
+            source_description=args.source,
+            sample_stats_n=args.sample_n,
+            write=True,
+            out_path=args.output,
+        )
+        print(json.dumps(pp.to_dict(), indent=2, ensure_ascii=False))
+        return 0
+
+    if args.passport_cmd == "verify":
+        res = verify_passport(
+            args.dataset_dir,
+            passport_path=args.passport,
+            reference_passport=args.ref,
+            exposure_drift_ratio=args.exposure_drift,
+        )
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        else:
+            print(f"[{'PASS' if res['ok'] else 'FAIL'}] {res['dataset_name']} (sha={res['manifest_sha256'][:12]})")
+            for err in res["errors"]:
+                print(f"  [ERROR] {err}")
+            for w in res["warnings"]:
+                print(f"  [WARN ] {w}")
+        return 0 if res["ok"] else 1
+
+    if args.passport_cmd == "pack":
+        info = pack_release(
+            args.project_dir,
+            args.output,
+            include=args.include,
+            checkpoints=args.checkpoints,
+            run_hygiene_check=not args.skip_hygiene,
+        )
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+        return 0
+    return 1
+
+
+def _cmd_ledger(args: argparse.Namespace) -> int:
+    from .core.passport import ExperimentRecord, append_record, export_markdown_table, query_records
+
+    if args.ledger_cmd == "add":
+        rec = ExperimentRecord.new(
+            name=args.name,
+            task=args.task or "",
+            project=args.project or "",
+            modality=args.modality or "",
+            checkpoint=args.checkpoint or "",
+            dataset_passport_sha=args.passport_sha or "",
+            paper_ref=args.paper_ref or "",
+            command=args.command_str or "",
+            metrics=_parse_kv_pairs(args.metric),
+            notes=args.notes or "",
+        )
+        append_record(args.ledger_path, rec)
+        print(json.dumps(rec.to_dict(), indent=2, ensure_ascii=False))
+        return 0
+
+    records = query_records(args.ledger_path, task=args.task, paper_ref=args.paper_ref, sort_by=args.sort_by)
+    if args.ledger_cmd == "list":
+        if args.json:
+            print(json.dumps([r.to_dict() for r in records], indent=2, ensure_ascii=False))
+        else:
+            print(export_markdown_table(records))
+        return 0
+
+    if args.ledger_cmd == "export":
+        md = export_markdown_table(records)
+        if args.output:
+            out = pathlib.Path(args.output)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(md, encoding="utf-8")
+            print(f"Exported {len(records)} record(s) to {out}")
+        else:
+            print(md)
+        return 0
+    return 1
 
 
 def _cmd_new(args: argparse.Namespace) -> int:
     from .scaffold import scaffold_modality, scaffold_state, scaffold_task
 
     if args.kind == "state":
-        out = scaffold_state(args.dest)
-        print(f"Created project state template: {out}")
+        print(f"Created project state template: {scaffold_state(args.dest)}")
         return 0
     if not args.name:
         print(f"Error: name is required for `vrk new {args.kind}`", file=sys.stderr)
@@ -207,8 +346,7 @@ def _cmd_check_repo(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
-        status = "PASS" if report["ok"] else "FAIL"
-        print(f"[{status}] Scanned {report['files_scanned']} files under {report['root']} (errors={report['errors']}, warnings={report['warnings']})")
+        print(f"[{'PASS' if report['ok'] else 'FAIL'}] Scanned {report['files_scanned']} files under {report['root']} (errors={report['errors']}, warnings={report['warnings']})")
         for f in report["findings"]:
             loc = f"{f['file']}:{f['line']}" if f["line"] else str(f["file"])
             print(f"  [{str(f['severity']).upper():5s}] {f['kind']:15s} {loc} — {f['detail']}")
@@ -228,7 +366,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_dash = sub.add_parser("dash", help="Launch unified local web dashboard")
-    p_dash.add_argument("--roots", nargs="+", help="Workspace directories to watch")
+    p_dash.add_argument("--roots", nargs="+")
     p_dash.add_argument("--host", default=None)
     p_dash.add_argument("--port", type=int, default=None)
     p_dash.add_argument("--config", default=None)
@@ -256,7 +394,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_prev.add_argument("-o", "--output", default=None)
     p_prev.add_argument("--modality", default="auto", choices=["auto", "rgb", "raw", "event", "video"])
     p_prev.add_argument("--ev", type=float, default=0.0)
-    p_prev.add_argument("--bayer", default=None, help="Bayer pattern override (RGGB/BGGR/GRBG/GBRG)")
+    p_prev.add_argument("--bayer", default=None)
     p_prev.add_argument("--stats-only", action="store_true")
     p_prev.set_defaults(func=_cmd_preview)
 
@@ -271,6 +409,87 @@ def build_parser() -> argparse.ArgumentParser:
     p_ab.add_argument("--title", default="A/B Interactive Inspector")
     p_ab.add_argument("--ev", type=float, default=0.0)
     p_ab.set_defaults(func=_cmd_viz_ab)
+
+    p_qc = sub.add_parser("qc", help="Dynamic Worst-K / Top-Regression quality audit")
+    p_qc.add_argument("pred_dir")
+    p_qc.add_argument("--task", default="denoising")
+    p_qc.add_argument("--baseline", default=None)
+    p_qc.add_argument("--gt", default=None)
+    p_qc.add_argument("--modality", default="auto")
+    p_qc.add_argument("--primary-metric", default=None)
+    p_qc.add_argument("--top-k", type=int, default=8)
+    p_qc.add_argument("-o", "--output", default=None)
+    p_qc.add_argument("--ev", type=float, default=0.0)
+    p_qc.add_argument("--no-html", action="store_true")
+    p_qc.add_argument("--label-pred", default="Candidate")
+    p_qc.add_argument("--label-baseline", default="Baseline")
+    p_qc.add_argument("--json", action="store_true")
+    p_qc.set_defaults(func=_cmd_qc)
+
+    p_pp = sub.add_parser("passport", help="Dataset lineage passport & collaborator release packer")
+    pp_sub = p_pp.add_subparsers(dest="passport_cmd", required=True)
+    pp_c = pp_sub.add_parser("create", help="Generate passport.json for a dataset directory")
+    pp_c.add_argument("dataset_dir")
+    pp_c.add_argument("--modality", default="auto")
+    pp_c.add_argument("--name", default=None)
+    pp_c.add_argument("--bayer", default=None)
+    pp_c.add_argument("--lsc-applied", action="store_true")
+    pp_c.add_argument("--no-lsc", action="store_true")
+    pp_c.add_argument("--lsc-table", default=None)
+    pp_c.add_argument("--black-level", type=float, default=None)
+    pp_c.add_argument("--white-level", type=float, default=None)
+    pp_c.add_argument("--source", default="")
+    pp_c.add_argument("--sample-n", type=int, default=16)
+    pp_c.add_argument("-o", "--output", default=None)
+    pp_c.set_defaults(func=_cmd_passport)
+
+    pp_v = pp_sub.add_parser("verify", help="Verify split integrity, calibration, and exposure drift")
+    pp_v.add_argument("dataset_dir")
+    pp_v.add_argument("--passport", default=None)
+    pp_v.add_argument("--ref", default=None)
+    pp_v.add_argument("--exposure-drift", type=float, default=1.8)
+    pp_v.add_argument("--json", action="store_true")
+    pp_v.set_defaults(func=_cmd_passport)
+
+    pp_p = pp_sub.add_parser("pack", help="Pack a clean collaborator release tarball with HANDOVER.md")
+    pp_p.add_argument("project_dir")
+    pp_p.add_argument("-o", "--output", required=True)
+    pp_p.add_argument("--include", nargs="*", default=None)
+    pp_p.add_argument("--checkpoints", nargs="*", default=None)
+    pp_p.add_argument("--skip-hygiene", action="store_true")
+    pp_p.set_defaults(func=_cmd_passport)
+
+    p_ld = sub.add_parser("ledger", help="Append-only experiment ledger (`ledger.jsonl`)")
+    ld_sub = p_ld.add_subparsers(dest="ledger_cmd", required=True)
+    ld_a = ld_sub.add_parser("add", help="Append one experiment record")
+    ld_a.add_argument("ledger_path")
+    ld_a.add_argument("--name", required=True)
+    ld_a.add_argument("--task", default="")
+    ld_a.add_argument("--project", default="")
+    ld_a.add_argument("--modality", default="")
+    ld_a.add_argument("--checkpoint", default="")
+    ld_a.add_argument("--passport-sha", default="")
+    ld_a.add_argument("--paper-ref", default="")
+    ld_a.add_argument("--command-str", default="")
+    ld_a.add_argument("--notes", default="")
+    ld_a.add_argument("--metric", nargs="*", default=None, help="key=value pairs")
+    ld_a.set_defaults(func=_cmd_ledger)
+
+    ld_l = ld_sub.add_parser("list", help="List/filter ledger records")
+    ld_l.add_argument("ledger_path")
+    ld_l.add_argument("--task", default=None)
+    ld_l.add_argument("--paper-ref", default=None)
+    ld_l.add_argument("--sort-by", default=None)
+    ld_l.add_argument("--json", action="store_true")
+    ld_l.set_defaults(func=_cmd_ledger)
+
+    ld_e = ld_sub.add_parser("export", help="Export ledger records as Markdown table")
+    ld_e.add_argument("ledger_path")
+    ld_e.add_argument("-o", "--output", default=None)
+    ld_e.add_argument("--task", default=None)
+    ld_e.add_argument("--paper-ref", default=None)
+    ld_e.add_argument("--sort-by", default=None)
+    ld_e.set_defaults(func=_cmd_ledger)
 
     p_new = sub.add_parser("new", help="Scaffold a custom task, modality, or project_state.yaml")
     p_new.add_argument("kind", choices=["task", "modality", "state"])
