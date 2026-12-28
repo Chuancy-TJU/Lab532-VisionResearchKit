@@ -288,8 +288,26 @@
   $("ab-blink-btn").addEventListener("click", () => { state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); });
   $("ab-zoom-btn").addEventListener("click", () => { state.abZoomIdx=(state.abZoomIdx+1)%state.abZooms.length; applyAbView(); });
   $("ab-pixel").addEventListener("change", () => $("ab-viewport").classList.toggle("pixelated", $("ab-pixel").checked));
-  $("ab-viewport").addEventListener("pointermove", (ev) => { if(state.abMode!=="slider"||ev.buttons!==1) return; const r=ev.currentTarget.getBoundingClientRect(); state.abSplit=Math.max(0,Math.min(100,((ev.clientX-r.left)/r.width)*100)); applyAbView(); });
-  $("ab-viewport").addEventListener("pointerdown", (ev) => { if(state.abMode==="blink"){ state.abShowA=!state.abShowA; applyAbView(); return; } const r=ev.currentTarget.getBoundingClientRect(); state.abSplit=Math.max(0,Math.min(100,((ev.clientX-r.left)/r.width)*100)); applyAbView(); });
+  let abDragging = false;
+  const abViewport = $("ab-viewport");
+  const updateAbSplitFromEvent = (ev) => {
+    const r = abViewport.getBoundingClientRect();
+    state.abSplit = Math.max(0, Math.min(100, ((ev.clientX - r.left) / Math.max(r.width, 1)) * 100));
+    applyAbView();
+  };
+  abViewport.addEventListener("dragstart", (ev) => ev.preventDefault());
+  abViewport.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    if (state.abMode === "blink") { state.abShowA = !state.abShowA; applyAbView(); return; }
+    abDragging = true;
+    try { abViewport.setPointerCapture(ev.pointerId); } catch (_) {}
+    updateAbSplitFromEvent(ev);
+  });
+  abViewport.addEventListener("pointermove", (ev) => {
+    if (!abDragging || state.abMode !== "slider") return;
+    updateAbSplitFromEvent(ev);
+  });
+  ["pointerup", "pointercancel"].forEach((evt) => abViewport.addEventListener(evt, () => { abDragging = false; }));
   document.addEventListener("keydown", (ev) => { if(state.activeTab!=="ab"||["INPUT","SELECT","TEXTAREA"].includes(ev.target.tagName)) return; if(ev.code==="Space"){ ev.preventDefault(); state.abMode="blink"; state.abShowA=!state.abShowA; applyAbView(); } if(ev.code==="ArrowLeft") $("ab-prev").click(); if(ev.code==="ArrowRight") $("ab-next").click(); });
 
   // Shared Directory / File Picker Modal

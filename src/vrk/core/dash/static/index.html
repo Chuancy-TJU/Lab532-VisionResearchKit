@@ -118,9 +118,9 @@
     <div class="ab-stage" id="ab-stage">
       <div class="empty" id="ab-empty">选择任意两个包含 RGB / RAW(.npz/.dng) / Event(.npz/.h5) 的目录，点击「配对加载」即可拉杆 / 闪切对比，支持 EV 曝光调节。</div>
       <div class="ab-viewport" id="ab-viewport" style="display:none;">
-        <img id="ab-img-b" alt="B">
-        <div class="ab-layer-a" id="ab-layer-a"><img id="ab-img-a" alt="A"></div>
-        <div class="ab-divider" id="ab-divider"></div>
+        <img id="ab-img-b" alt="B" draggable="false">
+        <div class="ab-layer-a" id="ab-layer-a"><img id="ab-img-a" alt="A" draggable="false"></div>
+        <div class="ab-divider" id="ab-divider"><div class="ab-knob">↔</div></div>
         <div class="ab-tag left" id="ab-tag-a">A</div>
         <div class="ab-tag right" id="ab-tag-b">B</div>
       </div>
