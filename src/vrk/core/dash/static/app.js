@@ -60,7 +60,7 @@
   // Appearance (follows system preference by default) & Tabs
   const TAB_TITLES = {
     overview:"总览", curves:"训练曲线", html:"可视化网页", ab:"多模态 A/B",
-    qc:"动态质检", data:"血缘与账本", paper:"论文工作台",
+    qc:"动态质检", data:"血缘与账本", files:"文件整理", paper:"论文工作台",
     config:"配置与安全", help:"使用指南",
   };
   const THEME_MODES = ["auto", "dark", "light"];
@@ -188,6 +188,7 @@
     state.activeTab = tab;
     if (tab === "html" && !state.htmlItems.length) loadHtmlFiles(false);
     if (tab === "ab" && !state.visDirs.length) loadVisDirs(false);
+    if (tab === "files" && window.VRK_CC) window.VRK_CC.loadFilesDir();
     if (tab === "curves") renderCurves();
     if ((tab === "qc" || tab === "data") && !state.plugins) loadPlugins();
   }
@@ -270,18 +271,18 @@
       $("tmux-list").innerHTML = data.tmux.sessions.map((s) => `<button class="tmux-chip" data-tmux="${esc(s.name)}"><span class="dot ${s.attached?'':'det'}"></span><span>${esc(s.name)}</span><span class="muted">${s.windows}w</span></button>`).join("");
       $("tmux-list").querySelectorAll(".tmux-chip").forEach((el) => el.addEventListener("click", () => openTmuxPane(el.dataset.tmux)));
     }
-    $("exp-count").textContent = `共 ${data.experiments.length} 个（已自动去重队列镜像日志）`;
-    const tbody = $("exp-tbody");
-    if (!data.experiments.length) { tbody.innerHTML = `<tr><td colspan="7" class="empty">未发现实验日志</td></tr>`; return; }
-    tbody.innerHTML = data.experiments.map((e) => {
-      const pct = e.progress_pct != null ? e.progress_pct.toFixed(1)+"%" : "-";
-      const metPairs = Object.entries(e.latest_metrics || {}).slice(0,3).map(([k,v]) => `${esc(k)}=${esc(fmtNum(v))}`).join(" ");
-      return `<tr><td><span class="pill ${esc(e.status)}" title="${esc(e.status_reason||'')}">${esc(e.status)}</span></td><td><div style="font-weight:600;">${esc(e.name)}</div><div class="muted mono" style="font-size:11px;">${esc(e.rel_dir)}</div></td><td style="min-width:150px;"><div class="stat-row"><span>${e.iter!=null?e.iter.toLocaleString():"?"} / ${e.total_iter!=null?e.total_iter.toLocaleString():"?"}</span><strong>${pct}</strong></div><div class="bar ${e.status==='error'?'crit':(e.status==='running'?'ok':'accent')}"><div style="width:${e.progress_pct||0}%;"></div></div></td><td class="mono">${e.iter_time!=null?e.iter_time+"s/it":"-"}<div class="muted" style="font-size:11px;">ETA ${esc(e.eta||"-")}</div></td><td class="mono">${esc(fmtNum(e.lr))}</td><td class="mono" style="font-size:11.5px;max-width:240px;">${metPairs||"-"}</td><td style="white-space:nowrap;"><button class="btn sm" data-tail="${esc(e.id)}" data-name="${esc(e.name)}">日志</button> <button class="btn sm" data-curve="${esc(e.id)}">曲线</button></td></tr>`;
-    }).join("");
-    tbody.querySelectorAll("[data-tail]").forEach((b) => b.addEventListener("click", () => openLogTail(b.dataset.tail, b.dataset.name)));
-    tbody.querySelectorAll("[data-curve]").forEach((b) => b.addEventListener("click", () => { state.selectedRuns.add(b.dataset.curve); switchTab("curves"); renderCurveRunPicker(state.overview.experiments); fetchSelectedMetrics(); }));
+    if (window.VRK_CC && window.VRK_CC.renderExperiments) {
+      window.VRK_CC.renderExperiments(data);
+    } else {
+      $("exp-count").textContent = `共 ${data.experiments.length} 个（已自动去重队列镜像日志）`;
+      const tbody = $("exp-tbody");
+      if (!data.experiments.length) { tbody.innerHTML = `<tr><td colspan="9" class="empty">未发现实验日志</td></tr>`; return; }
+      tbody.innerHTML = data.experiments.map((e) => `<tr><td></td><td></td><td><span class="pill ${esc(e.status)}">${esc(e.status)}</span></td><td>${esc(e.name)}</td><td>-</td><td>-</td><td>-</td><td>-</td><td><button class="btn sm" data-tail="${esc(e.id)}" data-name="${esc(e.name)}">日志</button></td></tr>`).join("");
+      tbody.querySelectorAll("[data-tail]").forEach((b) => b.addEventListener("click", () => openLogTail(b.dataset.tail, b.dataset.name)));
+    }
   }
   async function openTmuxPane(name) {
+    if (window.VRK_CC && window.VRK_CC.setActiveTmux) window.VRK_CC.setActiveTmux(name);
     $("tmux-drawer").classList.add("open"); $("tmux-drawer-title").textContent = `tmux: ${name} (attach: tmux attach -t ${name})`; $("tmux-drawer-body").textContent = "读取中...";
     try { const r = await apiGet(`/api/tmux/${encodeURIComponent(name)}/tail?lines=60`); $("tmux-drawer-body").textContent = r.ok ? r.lines.join("\n") : ("错误: "+r.error); } catch (e) { $("tmux-drawer-body").textContent = "错误: "+e.message; }
   }
@@ -351,16 +352,19 @@
   // HTML Hub
   async function loadHtmlFiles(force) { try { const r = await apiGet(`/api/html_files?refresh=${force?1:0}`); state.htmlItems = r.items || []; renderHtmlTable(); } catch (e) { $("html-tbody").innerHTML = `<tr><td colspan="5" class="empty">加载失败: ${esc(e.message)}</td></tr>`; } }
   function renderHtmlTable() {
+    if (window.VRK_CC && window.VRK_CC.renderHtml) { window.VRK_CC.renderHtml(state.htmlItems); return; }
     const q=$("html-search").value.trim().toLowerCase(), list=state.htmlItems.filter((it)=>!q||it.title.toLowerCase().includes(q)||it.rel_path.toLowerCase().includes(q));
     $("html-count").textContent = `${list.length} / ${state.htmlItems.length} 个 HTML`;
-    $("html-tbody").innerHTML = list.length ? list.map((it)=>`<tr><td style="font-weight:600;">${esc(it.title)}</td><td class="mono muted" style="font-size:11.5px;">${esc(it.rel_path)}</td><td class="mono">${it.size_kb>=1024?(it.size_kb/1024).toFixed(2)+" MB":it.size_kb.toFixed(1)+" KB"}</td><td class="mono">${esc(fmtTime(it.mtime))}</td><td><a class="btn primary sm" href="${esc(it.url)}" target="_blank" rel="noopener">打开</a></td></tr>`).join("") : `<tr><td colspan="5" class="empty">未找到 HTML 可视化网页</td></tr>`;
+    $("html-tbody").innerHTML = list.length ? list.map((it)=>`<tr><td></td><td></td><td style="font-weight:600;">${esc(it.title)}</td><td class="mono muted">${esc(it.rel_path)}</td><td class="mono">${it.size_kb.toFixed(1)} KB</td><td class="mono">${esc(fmtTime(it.mtime))}</td><td><a class="btn primary sm" href="${esc(it.url)}" target="_blank" rel="noopener">打开</a></td></tr>`).join("") : `<tr><td colspan="7" class="empty">未找到 HTML 可视化网页</td></tr>`;
   }
   $("html-search").addEventListener("input", renderHtmlTable); $("btn-html-refresh").addEventListener("click", () => loadHtmlFiles(true));
 
   // A/B Quick Viewer
   async function loadVisDirs(force) { try { const r = await apiGet(`/api/vis_dirs?refresh=${force?1:0}`); state.visDirs = r.items || []; renderVisDirOptions(); } catch (e) { $("ab-stats").textContent = "加载失败: "+e.message; } }
   function renderVisDirOptions() {
-    const q=$("ab-filter").value.trim().toLowerCase(), f=state.visDirs.filter((d)=>!q||d.rel_dir.toLowerCase().includes(q));
+    const q=$("ab-filter").value.trim().toLowerCase();
+    const baseList = (window.VRK_CC && window.VRK_CC.filterVisDirs) ? window.VRK_CC.filterVisDirs(state.visDirs) : state.visDirs;
+    const f=baseList.filter((d)=>!q||d.rel_dir.toLowerCase().includes(q));
     const opts=f.map((d)=>`<option value="${d.root_idx}::${esc(d.rel_dir)}">[${d.image_count}${d.has_modal_files?" · RAW/EVT":""}] ${esc(d.rel_dir)}</option>`).join("");
     const pa=$("ab-dir-a").value, pb=$("ab-dir-b").value; $("ab-dir-a").innerHTML=opts; $("ab-dir-b").innerHTML=opts;
     if (pa && f.some((d)=>`${d.root_idx}::${d.rel_dir}`===pa)) $("ab-dir-a").value=pa;
@@ -784,6 +788,15 @@
   $("btn-copy-ssh").addEventListener("click", () => copyText($("ssh-hint").textContent));
   $("btn-refresh").addEventListener("click", () => { loadOverview(); if (state.activeTab === "curves") fetchSelectedMetrics(); });
   setInterval(() => { if ($("auto-refresh").checked) loadOverview(); }, 10000);
+  // Expose minimal hooks for control_center.js
+  window.VRK_STATE = state;
+  window.VRK_SWITCH_TAB = switchTab;
+  window.VRK_LOAD_OVERVIEW = loadOverview;
+  window.VRK_LOAD_HTML = loadHtmlFiles;
+  window.VRK_RENDER_VIS_DIRS = renderVisDirOptions;
+  window.VRK_OPEN_LOG_TAIL = openLogTail;
+  window.VRK_OPEN_CURVE = (id) => { state.selectedRuns.add(id); switchTab("curves"); renderCurveRunPicker(state.overview.experiments); fetchSelectedMetrics(); };
+
   loadOverview();
   loadPlugins();
 })();

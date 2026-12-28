@@ -46,6 +46,10 @@
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6M4 11.5v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
           <span>血缘与账本</span>
         </button>
+        <button class="tab-btn" data-tab="files">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span>文件整理</span>
+        </button>
       </div>
       <div class="nav-group">
         <div class="nav-group-label">论文与工具</div>
@@ -80,6 +84,7 @@
         <span id="last-updated">-</span>
         <label class="auto-toggle" title="勾选后每 10 秒自动刷新总览中的磁盘、GPU、tmux 和实验状态"><input type="checkbox" id="auto-refresh" checked> 自动 10s</label>
         <button class="btn sm" id="btn-refresh" title="立即重新拉取总览数据（曲线页同时刷新曲线）">刷新</button>
+        <button class="btn sm" id="btn-trash" title="打开回收站（软删除文件暂存于对应根目录的 .vrk_trash，支持还原）">回收站 <span id="trash-badge" class="trash-count">0</span></button>
         <button class="btn sm" id="btn-prefs" title="自定义字号、界面密度、侧边栏宽度与内容区边距">显示设置</button>
         <button class="btn sm" id="btn-help" title="查看当前页面的功能说明与每个按钮的含义（快捷键 ?）">? 本页说明</button>
         <button class="btn sm" id="btn-theme" title="切换外观：跟随系统 / 深色 / 浅色">外观: 自动</button>
@@ -99,14 +104,36 @@
     <div class="card">
       <div id="tmux-list" class="tmux-list"></div>
       <div id="tmux-drawer" class="drawer">
-        <div class="drawer-head"><span id="tmux-drawer-title">tmux pane</span><button class="btn sm" data-close-drawer="tmux-drawer">关闭</button></div>
+        <div class="drawer-head">
+          <span id="tmux-drawer-title">tmux pane</span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn sm" id="btn-tmux-int" title="向当前 tmux 会话发送 Ctrl+C 优雅中断（需输入会话名确认）">发送 Ctrl+C</button>
+            <button class="btn sm danger" id="btn-tmux-kill" title="关闭当前 tmux 会话（需输入会话名确认，保护 vrk-dash）">关闭会话</button>
+            <button class="btn sm" data-close-drawer="tmux-drawer">关闭</button>
+          </div>
+        </div>
         <pre id="tmux-drawer-body" class="log-box"></pre>
       </div>
     </div>
     <div class="section-title"><span>实验任务</span><span id="exp-count" class="muted" style="font-size:var(--text-footnote);font-weight:400;"></span></div>
+    <div class="controls-row" style="margin-bottom:8px;">
+      <div class="filter-pills" id="exp-filter-pills" style="margin-bottom:0;">
+        <button class="filter-pill active" data-ef="all">全部</button>
+        <button class="filter-pill" data-ef="running">训练中</button>
+        <button class="filter-pill" data-ef="completed">已完成</button>
+        <button class="filter-pill" data-ef="issue">报错/停滞</button>
+        <button class="filter-pill" data-ef="starred">⭐ 星标</button>
+        <button class="filter-pill" data-ef="deprecated">已废弃</button>
+        <button class="filter-pill" data-ef="archived">已归档</button>
+      </div>
+      <select id="exp-tag-filter" title="按自定义标签筛选"><option value="">全部标签</option></select>
+      <input type="search" id="exp-search" placeholder="搜名称 / 别名 / 备注..." style="width:180px;">
+      <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="exp-group-toggle"> 按目录分组</label>
+      <button class="btn sm" id="btn-exp-diff" disabled title="勾选恰好 2 个实验后，对比其主配置文件差异">对比配置 Diff</button>
+    </div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>状态</th><th>实验目录</th><th>进度</th><th>速度 / ETA</th><th>LR</th><th>最新指标</th><th>操作</th></tr></thead>
+        <thead><tr><th style="width:32px;"></th><th style="width:30px;">★</th><th>状态</th><th>实验目录 / 标签</th><th>进度</th><th>速度 / ETA</th><th>LR</th><th>最新指标</th><th>操作</th></tr></thead>
         <tbody id="exp-tbody"></tbody>
       </table>
     </div>
@@ -136,12 +163,25 @@
   <!-- 3. HTML Hub -->
   <section id="tab-html" class="tab-panel">
     <div class="controls-row">
-      <input type="search" id="html-search" placeholder="筛选标题或路径..." style="min-width:260px;">
+      <div class="filter-pills" id="html-filter-pills" style="margin-bottom:0;">
+        <button class="filter-pill active" data-hf="all">全部</button>
+        <button class="filter-pill" data-hf="starred">⭐ 星标</button>
+        <button class="filter-pill" data-hf="archived">已归档</button>
+        <button class="filter-pill" data-hf="deprecated">已废弃</button>
+      </div>
+      <input type="search" id="html-search" placeholder="筛选标题、路径、标签..." style="min-width:220px;">
+      <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="html-group-toggle" checked> 按目录分组</label>
       <button class="btn primary" id="btn-html-refresh">重新扫描</button>
       <span id="html-count" class="muted"></span>
     </div>
+    <div class="controls-row" id="html-batch-bar" style="display:none;">
+      <span id="html-sel-info" class="mono muted">已选 0 项</span>
+      <button class="btn sm" id="btn-html-batch-move" title="新建或指定归档目录并移动（连带 *_assets）">归档 / 移动到…</button>
+      <button class="btn sm danger" id="btn-html-batch-trash" title="移入回收站（连带 *_assets，可还原）">移入回收站</button>
+      <button class="btn sm" id="btn-html-batch-clear">清空勾选</button>
+    </div>
     <div class="table-wrap">
-      <table><thead><tr><th>标题</th><th>路径</th><th>体积</th><th>更新时间</th><th>操作</th></tr></thead><tbody id="html-tbody"></tbody></table>
+      <table><thead><tr><th style="width:32px;"></th><th style="width:30px;">★</th><th>标题 / 标签备注</th><th>路径</th><th>体积</th><th>更新时间</th><th>操作</th></tr></thead><tbody id="html-tbody"></tbody></table>
     </div>
   </section>
 
@@ -154,8 +194,11 @@
         <label>A: <select id="ab-dir-a"></select></label>
         <label>B: <select id="ab-dir-b"></select></label>
         <button class="btn primary" id="btn-ab-load" title="按文件名或去扩展名自动配对 A 与 B 目录中的样本">配对加载</button>
+        <button class="btn" id="btn-ab-export" title="调用 vrk.core.viz 导出可分享的离线 A/B 对比 HTML 网页">导出离线分享网页</button>
         <button class="btn" id="btn-ab-to-qc" title="将当前 A/B 目录分别填入动态质检的 Candidate 和 Baseline">发送到 QC 质检</button>
+        <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="ab-hide-archived" checked> 隐藏归档/废弃</label>
       </div>
+      <div id="ab-export-status"></div>
       <div class="controls-row" style="margin-bottom:0;">
         <button class="btn" id="ab-prev" title="上一张（快捷键 ←）">← 上一张</button>
         <select id="ab-scene" style="min-width:190px;"></select>
@@ -270,6 +313,40 @@
     </div>
   </section>
 
+  <!-- 6b. File Organizer -->
+  <section id="tab-files" class="tab-panel">
+    <div class="card">
+      <div class="controls-row">
+        <select class="root-sel" id="fm-root"></select>
+        <button class="btn sm" id="fm-up">↑ 上一级</button>
+        <div id="fm-breadcrumb" class="fm-breadcrumb mono">/</div>
+        <button class="btn sm" id="fm-refresh">刷新</button>
+      </div>
+      <div class="controls-row">
+        <div class="filter-pills" id="fm-type-pills" style="margin-bottom:0;">
+          <button class="filter-pill active" data-fmt="all">全部</button>
+          <button class="filter-pill" data-fmt="dir">目录</button>
+          <button class="filter-pill" data-fmt="image">图像/RAW</button>
+          <button class="filter-pill" data-fmt="html">HTML</button>
+          <button class="filter-pill" data-fmt="config">配置</button>
+          <button class="filter-pill" data-fmt="log">日志</button>
+          <button class="filter-pill" data-fmt="weights">权重</button>
+        </div>
+        <input type="search" id="fm-search" placeholder="过滤当前目录..." style="width:170px;">
+        <button class="btn sm primary" id="fm-mkdir">+ 新建文件夹</button>
+        <button class="btn sm" id="fm-batch-move" disabled>批量移动</button>
+        <button class="btn sm danger" id="fm-batch-trash" disabled>批量移入回收站</button>
+        <span id="fm-info" class="muted mono" style="font-size:var(--text-footnote);"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th style="width:32px;"></th><th style="width:30px;">★</th><th>名称 / 标签备注</th><th>类型</th><th>体积</th><th>修改时间</th><th>操作</th></tr></thead>
+          <tbody id="fm-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <!-- 7. Paper Studio -->
   <section id="tab-paper" class="tab-panel">
     <div class="sub-tabs" data-group="paper">
@@ -375,7 +452,7 @@
       <table>
         <thead><tr><th>模块</th><th>状态</th><th>功能</th></tr></thead>
         <tbody>
-          <tr><td class="mono">vrk dash / workbench</td><td><span class="pill running">DONE</span></td><td>统一观测台 + 可视化点选科研工作台 + GPU 空闲告警防抖</td></tr>
+          <tr><td class="mono">vrk dash / workbench</td><td><span class="pill running">DONE</span></td><td>统一观测台 + 可视化工作台 + 资产整理/归档/回收站/配置 Diff/磁盘瘦身 + GPU 告警防抖</td></tr>
           <tr><td class="mono">vrk.core.viz</td><td><span class="pill running">DONE</span></td><td>零 cv2 / 零 CDN 交互式检视引擎（拉杆/闪切/网格同步/像素探针/PNG 导出）</td></tr>
           <tr><td class="mono">vrk.modalities</td><td><span class="pill running">DONE</span></td><td>统一模态适配器（RGB/HDR、RAW+ISP、Event、Video）</td></tr>
           <tr><td class="mono">vrk.tasks (6 builtins)</td><td><span class="pill running">DONE</span></td><td>denoising / super_res / demoire / hdr / raw_compress / video_restore</td></tr>
@@ -500,7 +577,79 @@
 </div>
 <div id="toast" class="toast"></div>
 
+<!-- Shared Metadata Editor Modal (Alias / Star / Category / Tags / Notes) -->
+<div id="meta-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="meta-title">
+  <div class="modal-box" style="width:min(520px,95vw);">
+    <div class="modal-head glass"><span id="meta-title">标注与归类</span><button class="btn sm" id="meta-close">关闭</button></div>
+    <div style="padding:16px;overflow-y:auto;">
+      <div class="muted mono" id="meta-path-label" style="font-size:var(--text-caption);margin-bottom:10px;word-break:break-all;"></div>
+      <label class="field" style="margin-bottom:10px;"><span>展示别名（不改磁盘目录名）</span><input type="text" id="meta-alias" placeholder="例如：V4 主实验（消融 C）"></label>
+      <div class="form-grid">
+        <label class="field"><span>归类状态</span>
+          <select id="meta-category">
+            <option value="">正常</option>
+            <option value="archived">已归档</option>
+            <option value="deprecated">已废弃</option>
+          </select>
+        </label>
+        <label class="auto-toggle" style="align-self:end;padding-bottom:6px;"><input type="checkbox" id="meta-starred"> ⭐ 标记为星标（如论文选用）</label>
+      </div>
+      <label class="field" style="margin-bottom:10px;"><span>标签（逗号或空格分隔，自动去 #）</span><input type="text" id="meta-tags" placeholder="V4消融, 论文表1, 待复现"></label>
+      <label class="field"><span>备注</span><textarea id="meta-notes" rows="4" placeholder="记录改动要点、对比结论或踩坑备忘..."></textarea></label>
+    </div>
+    <div class="modal-foot">
+      <span class="muted" style="font-size:var(--text-caption);">统一保存于 ~/.config/lab532-vrk/workspace_meta.json</span>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" id="meta-cancel">取消</button>
+        <button class="btn primary" id="meta-save">保存标注</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Inline File Preview Modal -->
+<div id="preview-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pv-title">
+  <div class="modal-box" style="width:min(900px,96vw);">
+    <div class="modal-head glass"><span id="pv-title">文件预览</span><button class="btn sm" id="pv-close">关闭</button></div>
+    <div id="pv-body" style="padding:14px;overflow:auto;flex:1;"></div>
+  </div>
+</div>
+
+<!-- Config Diff Modal -->
+<div id="diff-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="diff-title">
+  <div class="modal-box" style="width:min(980px,96vw);">
+    <div class="modal-head glass"><span id="diff-title">实验配置 Diff</span><button class="btn sm" id="diff-close">关闭</button></div>
+    <div id="diff-body" style="padding:14px;overflow:auto;flex:1;"></div>
+  </div>
+</div>
+
+<!-- Experiment Detail Slide-Over Sheet -->
+<div id="exp-backdrop" class="help-backdrop" role="dialog" aria-modal="true" aria-labelledby="expd-title">
+  <div class="help-sheet" style="width:min(680px,96vw);">
+    <div class="help-sheet-head glass">
+      <span id="expd-title">实验详情</span>
+      <button class="btn sm" id="expd-close">关闭</button>
+    </div>
+    <div id="expd-body" class="help-sheet-body"></div>
+  </div>
+</div>
+
+<!-- Recycle Bin Slide-Over Sheet -->
+<div id="trash-backdrop" class="help-backdrop" role="dialog" aria-modal="true" aria-labelledby="trash-title">
+  <div class="help-sheet" style="width:min(620px,96vw);">
+    <div class="help-sheet-head glass">
+      <span id="trash-title">回收站（.vrk_trash）</span>
+      <div style="display:flex;gap:6px;">
+        <button class="btn sm danger" id="btn-trash-empty">清空回收站</button>
+        <button class="btn sm" id="trash-close">关闭</button>
+      </div>
+    </div>
+    <div id="trash-body" class="help-sheet-body"></div>
+  </div>
+</div>
+
 <script src="/static/help_data.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/control_center.js"></script>
 </body>
 </html>

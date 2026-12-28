@@ -1,5 +1,6 @@
 """Local experiment dashboard & interactive research workbench (`vrk dash`)."""
 from .actions import JobManager
+from .workspace_ops import WorkspaceMetaStore
 from .collectors import (
     build_alerts,
     capture_tmux_pane,
@@ -21,6 +22,7 @@ from .log_parser import (
 
 __all__ = [
     "JobManager",
+    "WorkspaceMetaStore",
     "build_alerts",
     "capture_tmux_pane",
     "collect_disks",

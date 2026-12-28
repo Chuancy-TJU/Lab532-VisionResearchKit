@@ -18,6 +18,7 @@ from ... import __version__
 from ...config import KitConfig
 from ...registry import REGISTRY, check_optional_deps
 from .actions import ACTION_ROUTES, JobManager, browse_directory
+from .workspace_ops import WorkspaceMetaStore, count_trash_items
 from .collectors import (
     build_alerts,
     capture_tmux_pane,
@@ -52,7 +53,12 @@ _MAX_POST_BYTES = 2 * 1024 * 1024
 
 
 class DashState:
-    def __init__(self, config: KitConfig, gpu_idle_debounce_sec: float = 60.0) -> None:
+    def __init__(
+        self,
+        config: KitConfig,
+        gpu_idle_debounce_sec: float = 60.0,
+        meta_path: Optional[pathlib.Path | str] = None,
+    ) -> None:
         self.config = config
         self.roots: List[pathlib.Path] = [pathlib.Path(r).resolve() for r in config.normalized_roots()]
         self._lock = threading.Lock()
@@ -61,6 +67,7 @@ class DashState:
         self.gpu_idle_debounce_sec = max(0.0, float(gpu_idle_debounce_sec))
         self._gpu_idle_since: Dict[int, float] = {}
         self.jobs = JobManager()
+        self.meta = WorkspaceMetaStore(meta_path)
         try:
             self.hostname = socket.gethostname()
         except OSError:
@@ -179,6 +186,10 @@ class DashState:
         tmux = collect_tmux()
         experiments = discover_experiments(root_strs, max_depth=self.config.max_scan_depth)
         self.refresh_run_map(experiments)
+        root_idx_map = {str(r): i for i, r in enumerate(self.roots)}
+        for exp in experiments:
+            exp["root_idx"] = root_idx_map.get(exp.get("root", ""), 0)
+            exp["meta"] = self.meta.get(exp["exp_dir"])
         alerts = build_alerts(disks, gpus, experiments)
         return {
             "version": __version__,
@@ -188,6 +199,9 @@ class DashState:
             "timestamp": time.time(),
             "roots": root_strs,
             "ssh_hint": self.ssh_hint(port),
+            "meta_path": str(self.meta.path),
+            "all_tags": self.meta.all_tags(),
+            "trash_count": count_trash_items(self),
             "alerts": alerts,
             "disks": disks,
             "gpus": gpus,
@@ -283,7 +297,8 @@ def make_handler(state: DashState):
                 kind = qs.get("kind", ["all"])[0]
                 exts_raw = qs.get("exts", [""])[0]
                 exts = [e.strip() for e in exts_raw.split(",") if e.strip()] if exts_raw else None
-                code, payload = browse_directory(state, root_idx, rel_p, kind=kind, exts=exts)
+                file_type = qs.get("file_type", [""])[0] or None
+                code, payload = browse_directory(state, root_idx, rel_p, kind=kind, exts=exts, file_type=file_type)
                 self._send_json(code, payload)
                 return
 
@@ -337,12 +352,17 @@ def make_handler(state: DashState):
                 items = discover_html_files([str(r) for r in state.roots], max_depth=state.config.max_scan_depth, force=force)
                 for item in items:
                     item["url"] = f"/files/{item['root_idx']}/{quote(item['rel_path'], safe='/')}"
+                    full_p = state.roots[item["root_idx"]] / item["rel_path"]
+                    item["meta"] = state.meta.get(full_p)
                 self._send_json(HTTPStatus.OK, {"items": items, "count": len(items)})
                 return
 
             if path == "/api/vis_dirs":
                 force = qs.get("refresh", ["0"])[0] == "1"
                 items = discover_vis_dirs([str(r) for r in state.roots], max_depth=state.config.max_vis_depth, force=force)
+                for item in items:
+                    full_p = state.roots[item["root_idx"]] / item["rel_dir"]
+                    item["meta"] = state.meta.get(full_p)
                 self._send_json(HTTPStatus.OK, {"items": items, "count": len(items)})
                 return
 
@@ -486,8 +506,8 @@ class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
 
-def create_server(config: KitConfig) -> _ReusableThreadingHTTPServer:
-    state = DashState(config)
+def create_server(config: KitConfig, meta_path: Optional[pathlib.Path | str] = None) -> _ReusableThreadingHTTPServer:
+    state = DashState(config, meta_path=meta_path)
     srv = _ReusableThreadingHTTPServer((config.host, int(config.port)), make_handler(state))
     srv.dash_state = state  # type: ignore[attr-defined]
     return srv

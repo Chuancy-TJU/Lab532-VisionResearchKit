@@ -8,6 +8,7 @@ import pathlib
 from typing import List, Optional
 
 DEFAULT_CONFIG_PATH = pathlib.Path.home() / ".config" / "lab532-vrk" / "config.json"
+DEFAULT_META_PATH = pathlib.Path.home() / ".config" / "lab532-vrk" / "workspace_meta.json"
 LEGACY_CONFIG_PATH = pathlib.Path.home() / ".config" / "research-kit" / "config.json"
 
 

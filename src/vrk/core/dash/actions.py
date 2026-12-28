@@ -15,7 +15,23 @@ import uuid
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import quote
 
-from .collectors import _PRUNE_DIRS
+from .collectors import _PRUNE_DIRS, invalidate_discovery_caches
+from .workspace_ops import (
+    classify_file_type,
+    diff_experiment_configs,
+    inspect_experiment,
+    list_trash,
+    mkdir_safe,
+    move_items_safe,
+    move_to_trash,
+    preview_file_safe,
+    purge_trash,
+    rename_safe,
+    restore_from_trash,
+    slim_experiment,
+    tmux_kill_session,
+    tmux_send_interrupt,
+)
 
 _DEFAULT_OUTPUT_BASE = "outputs/vrk_workbench"
 
@@ -165,6 +181,7 @@ def browse_directory(
     rel_path: str = "",
     kind: str = "all",
     exts: Optional[Sequence[str]] = None,
+    file_type: Optional[str] = None,
     max_entries: int = 300,
 ) -> Tuple[int, Dict[str, Any]]:
     """List directory contents strictly inside `state.roots[root_idx]`."""
@@ -187,6 +204,7 @@ def browse_directory(
             parent_rel = ""
 
     ext_set = {("." + e.lower().lstrip(".")) for e in exts if e.strip()} if exts else set()
+    want_type = str(file_type or "").strip().lower()
     dirs: List[Dict[str, Any]] = []
     files: List[Dict[str, Any]] = []
 
@@ -205,17 +223,21 @@ def browse_directory(
         except OSError:
             continue
         child_rel = child.relative_to(root).as_posix()
+        ftype = classify_file_type(child, is_dir)
+        if want_type and want_type != "all" and ftype != want_type:
+            continue
+        meta = state.meta.get(child) if hasattr(state, "meta") else {}
         if is_dir:
-            dirs.append({"name": name, "rel_path": child_rel, "is_dir": True, "size_kb": None, "mtime": st.st_mtime})
+            dirs.append({
+                "name": name, "rel_path": child_rel, "is_dir": True,
+                "file_type": ftype, "size_kb": None, "mtime": st.st_mtime, "meta": meta,
+            })
         elif kind != "dir":
             if ext_set and child.suffix.lower() not in ext_set:
                 continue
             files.append({
-                "name": name,
-                "rel_path": child_rel,
-                "is_dir": False,
-                "size_kb": round(st.st_size / 1024.0, 1),
-                "mtime": st.st_mtime,
+                "name": name, "rel_path": child_rel, "is_dir": False,
+                "file_type": ftype, "size_kb": round(st.st_size / 1024.0, 1), "mtime": st.st_mtime, "meta": meta,
             })
 
     combined = dirs + files
@@ -631,6 +653,172 @@ def action_check_repo(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, 
     return 200, {"report": report, "cli_cmd": cli_cmd}
 
 
+def action_meta_update(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    root_idx = _parse_root_idx(body.get("root_idx"), 0)
+    target, err = _resolve_req_path(state, root_idx, body.get("rel_path", body.get("path", "")), "path")
+    if err:
+        return err
+    assert target is not None
+    patch: Dict[str, Any] = {}
+    for k in ("alias", "notes", "tags", "starred", "category"):
+        if k in body:
+            patch[k] = body[k]
+    entry = state.meta.update(target, patch)
+    return 200, {"meta": entry, "all_tags": state.meta.all_tags(), "meta_path": str(state.meta.path)}
+
+
+def action_fs_mkdir(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    root_idx = _parse_root_idx(body.get("root_idx"), 0)
+    return mkdir_safe(state, root_idx, str(body.get("parent_path") or ""), str(body.get("name") or ""))
+
+
+def action_fs_rename(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    root_idx = _parse_root_idx(body.get("root_idx"), 0)
+    return rename_safe(state, root_idx, str(body.get("rel_path") or body.get("path") or ""), str(body.get("new_name") or ""))
+
+
+def action_fs_move(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    items = body.get("items") or []
+    dst_root_idx = _parse_root_idx(body.get("dst_root_idx"), 0)
+    dst_rel_dir = str(body.get("dst_dir") or "")
+    return move_items_safe(state, items, dst_root_idx, dst_rel_dir)
+
+
+def action_fs_preview(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    root_idx = _parse_root_idx(body.get("root_idx"), 0)
+    return preview_file_safe(state, root_idx, str(body.get("rel_path") or body.get("path") or ""))
+
+
+def action_trash_move(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    # Support single path or batch `items`
+    items = body.get("items")
+    if isinstance(items, list) and items:
+        trashed = []
+        errors = []
+        for raw in items:
+            r_idx = _parse_root_idx(raw.get("root_idx"), 0)
+            rel = str(raw.get("rel_path") or raw.get("path") or "")
+            code, payload = move_to_trash(state, r_idx, rel)
+            if code == 200:
+                trashed.append(payload["item"])
+            else:
+                errors.append({"path": rel, "error": payload.get("error", f"HTTP {code}")})
+        from .workspace_ops import count_trash_items
+
+        return 200, {"items": trashed, "errors": errors, "trashed_count": len(trashed), "trash_count": count_trash_items(state)}
+    root_idx = _parse_root_idx(body.get("root_idx"), 0)
+    return move_to_trash(state, root_idx, str(body.get("rel_path") or body.get("path") or ""))
+
+
+def action_trash_list(state: Any, _body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    return list_trash(state)
+
+
+def action_trash_restore(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    root_idx = _parse_root_idx(body.get("root_idx"), 0)
+    return restore_from_trash(state, root_idx, str(body.get("id") or ""))
+
+
+def action_trash_purge(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    root_idx = _parse_root_idx(body["root_idx"], 0) if body.get("root_idx") not in (None, "") else None
+    trash_id = str(body.get("id") or "").strip() or None
+    confirm = bool(body.get("confirm", False))
+    return purge_trash(state, root_idx=root_idx, trash_id=trash_id, confirm=confirm)
+
+
+def action_exp_detail(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    root_idx = _parse_root_idx(body.get("root_idx"), 0)
+    return inspect_experiment(state, root_idx, str(body.get("rel_dir") or ""))
+
+
+def action_exp_diff(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    return diff_experiment_configs(
+        state,
+        _parse_root_idx(body.get("root_a"), 0),
+        str(body.get("dir_a") or ""),
+        _parse_root_idx(body.get("root_b"), 0),
+        str(body.get("dir_b") or ""),
+    )
+
+
+def action_exp_slim(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    return slim_experiment(
+        state,
+        _parse_root_idx(body.get("root_idx"), 0),
+        str(body.get("rel_dir") or ""),
+        dry_run=bool(body.get("dry_run", True)),
+        keep_latest=bool(body.get("keep_latest", True)),
+        keep_best=bool(body.get("keep_best", True)),
+        prune_training_states=bool(body.get("prune_training_states", True)),
+    )
+
+
+def action_viz_export_ab(state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    root_a = _parse_root_idx(body.get("root_a"), 0)
+    root_b = _parse_root_idx(body.get("root_b"), root_a)
+    dir_a, err = _resolve_req_path(state, root_a, body.get("dir_a", ""), "dir_a")
+    if err:
+        return err
+    dir_b, err = _resolve_req_path(state, root_b, body.get("dir_b", ""), "dir_b")
+    if err:
+        return err
+    assert dir_a is not None and dir_b is not None
+    if not dir_a.is_dir() or not dir_b.is_dir():
+        return 404, {"error": "dir_a or dir_b not found"}
+
+    label_a = str(body.get("label_a") or dir_a.name).strip() or "A"
+    label_b = str(body.get("label_b") or dir_b.name).strip() or "B"
+    title = str(body.get("title") or f"{label_a} vs {label_b}").strip() or "A/B Inspector"
+    ev = max(-6.0, min(6.0, float(body.get("ev") or 0.0)))
+    stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime())
+    out_rel = str(body.get("out_dir") or "").strip() or f"{_DEFAULT_OUTPUT_BASE}/ab_{_slugify(label_a)}_{_slugify(label_b)}_{stamp}"
+    out_dir, out_err = resolve_safe_output(state, root_a, out_rel)
+    if out_dir is None:
+        return 403, {"error": f"out_dir: {out_err}"}
+
+    cli_cmd = (
+        f"vrk viz ab {shlex.quote(str(dir_a))} {shlex.quote(str(dir_b))} "
+        f"-o {shlex.quote(str(out_dir))} --label-a {shlex.quote(label_a)} --label-b {shlex.quote(label_b)}"
+    )
+
+    def _run() -> Dict[str, Any]:
+        from ..viz.web_inspector import build_quick_ab_inspector
+
+        exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".npy", ".npz", ".dng", ".h5", ".hdf5"}
+        files_a = sorted(f for f in dir_a.iterdir() if f.is_file() and f.suffix.lower() in exts)
+        map_b = {f.name: f for f in dir_b.iterdir() if f.is_file() and f.suffix.lower() in exts}
+        map_b_stem: Dict[str, pathlib.Path] = {}
+        for f in map_b.values():
+            map_b_stem.setdefault(f.stem, f)
+        pairs = {}
+        for fa in files_a:
+            fb = map_b.get(fa.name) or map_b_stem.get(fa.stem)
+            if fb is not None:
+                pairs[fa.stem] = (fa, fb)
+        if not pairs:
+            raise ValueError("No matching filenames/stems found between dir_a and dir_b")
+        res = build_quick_ab_inspector(out_dir, pairs=pairs, label_a=label_a, label_b=label_b, title=title, ev=ev)
+        idx_path = pathlib.Path(res["index"]) if isinstance(res, dict) else pathlib.Path(res)
+        invalidate_discovery_caches()
+        return {
+            "count": len(pairs),
+            "out_rel_dir": out_rel,
+            "inspector_index": str(idx_path),
+            "inspector_url": path_to_file_url(state, idx_path),
+        }
+
+    job = state.jobs.submit("viz_export", f"Export A/B: {label_a} vs {label_b}", _run, cli_cmd=cli_cmd)
+    return 202, {"job": job, "cli_cmd": cli_cmd}
+
+
+def action_tmux_interrupt(_state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    return tmux_send_interrupt(str(body.get("session") or ""), str(body.get("confirm") or ""))
+
+
+def action_tmux_kill(_state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+    return tmux_kill_session(str(body.get("session") or ""), str(body.get("confirm") or ""))
+
+
 ACTION_ROUTES: Dict[str, Callable[[Any, Dict[str, Any]], Tuple[int, Dict[str, Any]]]] = {
     "/api/actions/qc": action_qc,
     "/api/actions/passport/create": action_passport_create,
@@ -642,4 +830,19 @@ ACTION_ROUTES: Dict[str, Callable[[Any, Dict[str, Any]], Tuple[int, Dict[str, An
     "/api/actions/paper/slides": action_paper_slides,
     "/api/actions/paper/bench_compare": action_paper_bench_compare,
     "/api/actions/check_repo": action_check_repo,
+    "/api/actions/meta/update": action_meta_update,
+    "/api/actions/fs/mkdir": action_fs_mkdir,
+    "/api/actions/fs/rename": action_fs_rename,
+    "/api/actions/fs/move": action_fs_move,
+    "/api/actions/fs/preview": action_fs_preview,
+    "/api/actions/trash/move": action_trash_move,
+    "/api/actions/trash/list": action_trash_list,
+    "/api/actions/trash/restore": action_trash_restore,
+    "/api/actions/trash/purge": action_trash_purge,
+    "/api/actions/exp/detail": action_exp_detail,
+    "/api/actions/exp/diff": action_exp_diff,
+    "/api/actions/exp/slim": action_exp_slim,
+    "/api/actions/viz/export_ab": action_viz_export_ab,
+    "/api/actions/tmux/interrupt": action_tmux_interrupt,
+    "/api/actions/tmux/kill": action_tmux_kill,
 }

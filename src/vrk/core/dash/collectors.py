@@ -23,6 +23,7 @@ _PRUNE_DIRS = {
     "training_states",
     "checkpoints",
     ".cache",
+    ".vrk_trash",
 }
 _VIS_PARENT_HINTS = {"visualization", "visualizations", "vis", "results", "outputs", "figures", "preview"}
 _STANDARD_IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
@@ -34,6 +35,12 @@ _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _HTML_CACHE: Dict[Tuple[Tuple[str, ...], int], Tuple[float, List[Dict[str, Any]]]] = {}
 _VIS_CACHE: Dict[Tuple[Tuple[str, ...], int], Tuple[float, List[Dict[str, Any]]]] = {}
 _CACHE_TTL_SEC = 15.0
+
+
+def invalidate_discovery_caches() -> None:
+    """Clear cached HTML/visualization directory scans after file mutations."""
+    _HTML_CACHE.clear()
+    _VIS_CACHE.clear()
 
 _STATUS_PRIORITY = {"error": 0, "running": 1, "stalled": 2, "idle": 3, "completed": 4}
 

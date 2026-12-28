@@ -45,13 +45,13 @@ Lab532-VisionResearchKit/
 
 ---
 
-## 可视化科研工作台（`vrk dash` v0.5.0）
+## 可视化科研工作台与控制中心（`vrk dash` v0.6.0）
 
-单端口 `8765` 零依赖 Web 界面已同时覆盖 **实时监控 + 点选式科研工作台**（无需额外安装 Streamlit/Node，所有读写严格限制在已配置根目录内，每个操作卡片均附等效 CLI 一键复制）：
+单端口 `8765` 零依赖 Web 界面已同时覆盖 **实时监控 + 点选式科研工作台 + 资产整理与控制中心**（无需额外安装 Streamlit/Node，所有读写严格限制在已配置根目录内，元数据统一存放在 `~/.config/lab532-vrk/workspace_meta.json`，回收站按根目录存放在 `<root>/.vrk_trash/`，避免占用系统盘）：
 
 | 形式 | 覆盖功能 |
 | :--- | :--- |
-| **网页点选（GUI）** | 磁盘/GPU（含 60s 空闲防抖）/tmux/曲线/HTML 聚合/多模态 A-B（支持一键带入 QC）；通用目录文件拾取器；动态质检（异步后台任务 + 一键打开检视网页）；血缘护照生成与口径校验；实验账本增删查与 MD 复制；LaTeX 机审、框图体检预览、离线 16:9 幻灯片生成、BenchCard 对比；`check-repo` 安全扫描 |
+| **网页点选（GUI）** | 磁盘/GPU（含 60s 空闲防抖）/受保护 tmux 控制（Ctrl+C / 关闭会话需输会话名）/曲线/实验筛选分组/配置 Diff/磁盘瘦身/详情抽屉/一键入账；可视化网页分组与批量归档；多模态 A/B（支持一键导出离线分享 HTML 与带入 QC）；独立「文件整理」工作区 + 回收站还原/清空；动态质检；血缘护照与账本；论文工作台；`check-repo`；显示设置与内置使用指南 |
 | **保留终端（CLI）** | `vrk hw profile --factory pkg:fn`（动态执行用户模型代码与指定 GPU）、`vrk new task\|modality\|state`（AI 扩展脚手架）、`vrk passport pack`（大文件发布打包）、`vrk config init` / 启动训练 |
 
 ## 常用命令速查
@@ -128,6 +128,7 @@ vrk check-repo .
 | Phase 3 | `core/qc`（动态 Worst-K 异常挖掘）+ `core/passport`（血缘护照/账本/打包）+ 6 个内置任务插件（`denoising` / `super_res` / `demoire` / `hdr` / `raw_compress` / `video_restore`） | **DONE** |
 | Phase 4 | `core/paper`（tex_lint / paperfig SVG+Draw.io / slide_kit / bench_card）+ `core/hw`（PyTorch Profiling） | **DONE** |
 | Phase 5 | `core/dash` 可视化科研工作台（`actions.py` + `static/{index.html,style.css,app.js}` + 后台任务 + 路径拾取器 + GPU 60s 空闲告警防抖） | **DONE** |
+| Phase 6 | `core/dash` 资产整理与控制中心（`workspace_ops.py` 统一元数据/分盘回收站/文件整理/HTML 伴随资源联动/实验详情/配置 Diff/磁盘瘦身/受保护 tmux 控制/A-B 离线导出） | **DONE** |
 
 ---
 

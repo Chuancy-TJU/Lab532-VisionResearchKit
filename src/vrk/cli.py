@@ -12,7 +12,7 @@ from .config import DEFAULT_CONFIG_PATH, KitConfig, load_config, save_config
 from .registry import REGISTRY, check_optional_deps
 
 ROADMAP = [
-    ("dash", "DONE", "Unified dashboard + visual workbench (QC, passport, ledger, paper, check-repo, GPU debounce)"),
+    ("dash", "DONE", "Unified dashboard + visual workbench + asset organizer, trash, config diff, disk slimmer, tmux guard"),
     ("viz", "DONE", "Zero-cv2 / zero-CDN interactive inspector (Slider, Blink, Multi-Grid, Probe, PNG export)"),
     ("modalities", "DONE", "Unified adapters for RGB/HDR, RAW (+minimal ISP), Event, and Video"),
     ("tasks", "DONE", "6 built-in plugins: denoising, super_res, demoire, hdr, raw_compress, video_restore"),
