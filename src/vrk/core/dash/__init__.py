@@ -1,5 +1,5 @@
 """Local experiment dashboard & interactive research workbench (`vrk dash`)."""
-from .actions import JobManager, extract_ops_from_text
+from .actions import JobManager
 from .collectors import (
     build_alerts,
     capture_tmux_pane,
@@ -30,7 +30,6 @@ __all__ = [
     "discover_experiments",
     "discover_html_files",
     "discover_vis_dirs",
-    "extract_ops_from_text",
     "pair_vis_dirs",
     "infer_total_iter",
     "parse_log_summary",

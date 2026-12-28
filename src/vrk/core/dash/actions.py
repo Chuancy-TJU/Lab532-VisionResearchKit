@@ -18,17 +18,6 @@ from urllib.parse import quote
 
 from .collectors import _PRUNE_DIRS
 
-_RE_TORCH_MOD = re.compile(r"^\s*\([^)]+\):\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\(")
-_RE_CONTAINER_NAMES = {
-    "sequential",
-    "modulelist",
-    "moduledict",
-    "parameterlist",
-    "parameterdict",
-    "net",
-    "model",
-    "module",
-}
 _DEFAULT_OUTPUT_BASE = "outputs/vrk_workbench"
 
 
@@ -105,25 +94,6 @@ class JobManager:
     def list_jobs(self) -> List[Dict[str, Any]]:
         with self._lock:
             return [self._snapshot(self._jobs[jid]) for jid in reversed(self._order) if jid in self._jobs]
-
-
-def extract_ops_from_text(text: str) -> List[str]:
-    """Parse operator names from plain lists OR pasted PyTorch `print(model)` output."""
-    if not text or not text.strip():
-        return []
-    torch_hits: List[str] = []
-    for line in text.splitlines():
-        m = _RE_TORCH_MOD.match(line)
-        if m:
-            cls_name = m.group(1).split(".")[-1]
-            if cls_name:
-                torch_hits.append(cls_name)
-    if torch_hits:
-        filtered = [op for op in torch_hits if op.lower() not in _RE_CONTAINER_NAMES]
-        return filtered if filtered else torch_hits
-
-    tokens = re.split(r"[\s,;]+", text.strip())
-    return [tok for tok in tokens if tok and re.match(r"^[A-Za-z_][A-Za-z0-9_.]*$", tok)]
 
 
 def _parse_root_idx(val: Any, default: int = 0) -> int:
@@ -645,26 +615,6 @@ def action_paper_bench_compare(state: Any, body: Dict[str, Any]) -> Tuple[int, D
     return 200, {"cards": [c.to_dict() for c in cards], "markdown": md, "cli_cmd": cmd}
 
 
-def action_hw_audit_ops(_state: Any, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
-    raw_ops = body.get("ops")
-    if isinstance(raw_ops, list) and raw_ops:
-        ops = [str(x).strip() for x in raw_ops if str(x).strip()]
-    else:
-        ops = extract_ops_from_text(str(body.get("text") or ""))
-    if not ops:
-        return 400, {"error": "provide operator names or pasted print(model) output"}
-
-    from ..hw import audit_operator_list, format_hw_report_md
-
-    report = audit_operator_list(ops)
-    md = format_hw_report_md(report)
-    shown_ops = ops[:24]
-    cli_cmd = "vrk hw audit-ops " + " ".join(shlex.quote(o) for o in shown_ops)
-    if len(ops) > len(shown_ops):
-        cli_cmd += f"  # (+{len(ops) - len(shown_ops)} more)"
-    return 200, {"ops_parsed": ops, "report": report, "markdown": md, "cli_cmd": cli_cmd}
-
-
 def _debate_payload(session: Any, session_path: pathlib.Path, cli_cmd: str) -> Dict[str, Any]:
     from ..debate import generate_paradigm_breaks, render_decision_brief
 
@@ -790,7 +740,6 @@ ACTION_ROUTES: Dict[str, Callable[[Any, Dict[str, Any]], Tuple[int, Dict[str, An
     "/api/actions/paper/figlint": action_paper_figlint,
     "/api/actions/paper/slides": action_paper_slides,
     "/api/actions/paper/bench_compare": action_paper_bench_compare,
-    "/api/actions/hw/audit_ops": action_hw_audit_ops,
     "/api/actions/debate/load": action_debate_load,
     "/api/actions/debate/init": action_debate_init,
     "/api/actions/debate/add_round": action_debate_add_round,

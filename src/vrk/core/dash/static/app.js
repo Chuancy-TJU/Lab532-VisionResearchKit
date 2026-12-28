@@ -60,7 +60,7 @@
   // Appearance (follows system preference by default) & Tabs
   const TAB_TITLES = {
     overview:"总览", curves:"训练曲线", html:"可视化网页", ab:"多模态 A/B",
-    qc:"动态质检", data:"血缘与账本", paper:"论文工作台", tools:"算子与辩论",
+    qc:"动态质检", data:"血缘与账本", paper:"论文工作台", debate:"结构化辩论",
     config:"配置与安全", help:"使用指南",
   };
   const THEME_MODES = ["auto", "dark", "light"];
@@ -680,25 +680,6 @@
     } catch (e) { $("bn-result").innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`; }
   });
   $("btn-bn-copy-md").addEventListener("click", () => state.lastBenchMd ? copyText(state.lastBenchMd) : toast("请先生成对比表"));
-
-  // HW Audit
-  $("btn-hw-sample").addEventListener("click", () => {
-    $("hw-input").value = `MyNet(\n  (stem): Conv2d(3, 64, kernel_size=(3, 3), padding=(1, 1))\n  (norm): LayerNorm((64,), eps=1e-05)\n  (act): ReLU()\n  (spec): FFT()\n  (up): PixelShuffle(upscale_factor=2)\n  (head): Conv2d(16, 3, kernel_size=(1, 1))\n)`;
-  });
-  $("btn-hw-audit").addEventListener("click", async () => {
-    try {
-      const res = await apiPost("/api/actions/hw/audit_ops", { text: $("hw-input").value });
-      renderCli("hw-cli", res.cli_cmd);
-      const r = res.report, box = $("hw-result"); box.style.display = "block";
-      const all = [...(r.risk||[]), ...(r.warn||[]), ...(r.ok||[]), ...(r.unknown||[])];
-      const rows = all.map((x) => `<tr><td><span class="pill ${esc(x.level)}">${esc(x.level)}</span></td><td class="mono">${esc(x.op)}</td><td class="mono">${x.count}</td><td>${esc(x.category)}</td><td>${esc(x.note)}${x.replacement?` <span class="muted">建议: ${esc(x.replacement)}</span>`:""}</td></tr>`).join("");
-      const cls = r.verdict === "friendly" ? "ok" : (r.verdict === "moderate" ? "warn" : "risk");
-      box.innerHTML = `<h3><span>算子体检结果：${esc(r.verdict.toUpperCase())}</span><span class="mono">评分 ${r.score}/100 · 解析 ${res.ops_parsed.length} 个算子</span></h3><div class="bar ${cls}"><div style="width:${r.score}%;"></div></div><div class="table-wrap" style="margin-top:10px;"><table><thead><tr><th>级别</th><th>算子</th><th>次数</th><th>类别</th><th>FPGA / 边缘端建议</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-    } catch (e) {
-      const box = $("hw-result"); box.style.display = "block";
-      box.innerHTML = `<div class="status-banner error">${esc(e.message)}</div>`;
-    }
-  });
 
   // Debate
   function renderDebate(data) {

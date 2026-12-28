@@ -12,7 +12,6 @@ import urllib.error
 import urllib.request
 
 from vrk.config import KitConfig
-from vrk.core.dash.actions import extract_ops_from_text
 from vrk.core.dash.server import DashState, create_server
 from vrk.core.paper import BenchCard, FigureCanvas, save_bench_card
 
@@ -60,19 +59,6 @@ class TestWorkbenchHelpers(unittest.TestCase):
             state.apply_gpu_idle_debounce(sample, now=170.0)
             self.assertFalse(sample["gpus"][0]["idle_with_vram"])
             self.assertEqual(sample["gpus"][0]["idle_duration_sec"], 0.0)
-
-    def test_extract_ops_from_torch_repr(self) -> None:
-        txt = """MyNet(
-  (enc): Sequential(
-    (0): Conv2d(3, 64, kernel_size=(3, 3))
-    (1): LayerNorm((64,))
-    (2): ReLU()
-  )
-  (fft): FFT()
-)"""
-        ops = extract_ops_from_text(txt)
-        self.assertEqual(ops, ["Conv2d", "LayerNorm", "ReLU", "FFT"])
-        self.assertEqual(extract_ops_from_text("Conv2d, ReLU FFT"), ["Conv2d", "ReLU", "FFT"])
 
 
 class TestWorkbenchServer(unittest.TestCase):
@@ -202,14 +188,6 @@ class TestWorkbenchServer(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(len(bn["cards"]), 2)
         self.assertIn("32.1000", bn["markdown"])
-
-        # HW audit
-        code, hw = _post_json(self.base + "/api/actions/hw/audit_ops", {
-            "text": "Net(\n  (c): Conv2d(3, 8, 3)\n  (f): FFT()\n)",
-        })
-        self.assertEqual(code, 200)
-        self.assertEqual(hw["ops_parsed"], ["Conv2d", "FFT"])
-        self.assertEqual(hw["report"]["verdict"], "risky")
 
         # Debate init + 2 rounds + 3rd round blocked with 409
         code, db = _post_json(self.base + "/api/actions/debate/init", {

@@ -12,7 +12,7 @@ from .config import DEFAULT_CONFIG_PATH, KitConfig, load_config, save_config
 from .registry import REGISTRY, check_optional_deps
 
 ROADMAP = [
-    ("dash", "DONE", "Unified dashboard + visual workbench (QC, passport, ledger, paper, hw, debate, check-repo, GPU debounce)"),
+    ("dash", "DONE", "Unified dashboard + visual workbench (QC, passport, ledger, paper, debate, check-repo, GPU debounce)"),
     ("viz", "DONE", "Zero-cv2 / zero-CDN interactive inspector (Slider, Blink, Multi-Grid, Probe, PNG export)"),
     ("modalities", "DONE", "Unified adapters for RGB/HDR, RAW (+minimal ISP), Event, and Video"),
     ("tasks", "DONE", "6 built-in plugins: denoising, super_res, demoire, hdr, raw_compress, video_restore"),
@@ -22,7 +22,7 @@ ROADMAP = [
     ("new", "DONE", "AI-native scaffolder for custom tasks, modalities, and project_state.yaml"),
     ("check-repo", "DONE", "Sharing-hygiene scanner (personal paths, hardcoded IPs, secrets, large files)"),
     ("paper", "DONE", "tex_lint + JSON table verifier, paperfig SVG/Draw.io + lint, slide_kit, bench_card"),
-    ("hw", "DONE", "Model Params/MACs/latency & FPGA/edge operator friendliness profiler"),
+    ("hw", "DONE", "PyTorch model Params/MACs/latency/VRAM profiler (CLI)"),
     ("debate", "DONE", "Assumption-ledger 2-round circuit breaker & paradigm-break brief"),
 ]
 
@@ -447,15 +447,7 @@ def _cmd_paper(args: argparse.Namespace) -> int:
 
 
 def _cmd_hw(args: argparse.Namespace) -> int:
-    from .core.hw import audit_operator_list, format_hw_report_md, profile_torch_model
-
-    if args.hw_cmd == "audit-ops":
-        report = audit_operator_list(args.ops)
-        if args.json:
-            print(json.dumps(report, indent=2, ensure_ascii=False))
-        else:
-            print(format_hw_report_md(report))
-        return 0
+    from .core.hw import format_hw_report_md, profile_torch_model
 
     if args.hw_cmd == "profile":
         import importlib
@@ -723,13 +715,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_bnc.add_argument("-o", "--output", default=None)
     p_bnc.set_defaults(func=_cmd_paper)
 
-    p_hw = sub.add_parser("hw", help="Hardware/FPGA operator audit & optional PyTorch profiler")
+    p_hw = sub.add_parser("hw", help="Optional PyTorch model efficiency profiler (Params/MACs/latency/VRAM)")
     hw_sub = p_hw.add_subparsers(dest="hw_cmd", required=True)
-    p_hao = hw_sub.add_parser("audit-ops", help="Audit a list of operator names for edge/FPGA friendliness")
-    p_hao.add_argument("ops", nargs="+")
-    p_hao.add_argument("--json", action="store_true")
-    p_hao.set_defaults(func=_cmd_hw)
-
     p_hpr = hw_sub.add_parser("profile", help="Profile a PyTorch model from module:callable factory")
     p_hpr.add_argument("--factory", required=True, help="Import spec 'pkg.module:builder_fn'")
     p_hpr.add_argument("--input-shape", nargs="+", type=int, default=[1, 3, 256, 256])
