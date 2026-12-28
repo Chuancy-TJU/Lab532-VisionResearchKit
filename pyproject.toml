@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "research-kit"
+version = "0.1.0"
+description = "Personal ML/CV research engineering toolkit (expdash, visual-qc, data-passport, tex-lint, paperfig, ai-debate)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+viz = ["numpy", "pillow", "scipy"]
+pdf = ["pymupdf"]
+yaml = ["pyyaml"]
+all = ["numpy", "pillow", "scipy", "pymupdf", "pyyaml"]
+
+[project.scripts]
+rkit = "research_kit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+research_kit = ["dash/static/*"]
