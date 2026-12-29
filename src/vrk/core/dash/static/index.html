@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lab532-VisionResearchKit · vrk dash</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230071ec'/%3E%3Ctext x='16' y='21' font-family='sans-serif' font-size='13' font-weight='700' fill='white' text-anchor='middle'%3EVRK%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="/static/style.css?v=0.8.1">
+<link rel="stylesheet" href="/static/style.css?v=0.8.2">
 </head>
 <body>
 <div class="app-shell">
@@ -135,7 +135,7 @@
         <button class="filter-pill" data-ef="archived">已归档</button>
       </div>
       <select id="exp-tag-filter" title="按自定义标签筛选"><option value="">全部标签</option></select>
-      <input type="search" id="exp-search" placeholder="搜名称 / 别名 / 备注..." style="width:180px;">
+      <input type="search" id="exp-search" placeholder="搜名称 / 别名 / 备注..." autocomplete="off" data-lpignore="true" data-1p-ignore="true" style="width:180px;">
       <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="exp-group-toggle" checked> 项目层级树</label>
       <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="exp-pin-running" checked> 运行中置顶</label>
       <button class="btn sm" id="btn-exp-expand-all" title="展开所有实验目录分组">全展开</button>
@@ -168,7 +168,7 @@
       <div class="card">
         <h3>选择对比实验 <button class="btn sm" id="btn-clear-runs" title="取消勾选所有已选对比实验">清空</button></h3>
         <div class="curve-picker-tools">
-          <input type="search" id="curve-run-search" placeholder="搜实验名 / 项目 / 标签..." style="width:100%;">
+          <input type="search" id="curve-run-search" placeholder="搜实验名 / 项目 / 标签..." autocomplete="off" data-lpignore="true" data-1p-ignore="true" style="width:100%;">
           <label class="auto-toggle" style="font-size:var(--text-caption);margin-top:6px;"><input type="checkbox" id="curve-hide-archived" checked> 隐藏归档/废弃</label>
         </div>
         <div id="curve-run-list" class="run-picker"></div>
@@ -208,7 +208,7 @@
         <button class="filter-pill" data-hf="archived">已归档</button>
         <button class="filter-pill" data-hf="deprecated">已废弃</button>
       </div>
-      <input type="search" id="html-search" placeholder="筛选标题、路径、标签..." style="min-width:220px;">
+      <input type="search" id="html-search" placeholder="筛选标题、路径、标签..." autocomplete="off" data-lpignore="true" data-1p-ignore="true" style="min-width:220px;">
       <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="html-fold-scenes" checked> 仅看入口页（折叠场景子页）</label>
       <label class="auto-toggle" style="font-size:var(--text-footnote);"><input type="checkbox" id="html-group-toggle" checked> 项目层级树</label>
       <button class="btn sm" id="btn-html-expand-all">全展开</button>
@@ -455,7 +455,7 @@
           <button class="filter-pill" data-fmt="log">日志</button>
           <button class="filter-pill" data-fmt="weights">权重</button>
         </div>
-        <input type="search" id="fm-search" placeholder="过滤当前目录..." style="width:170px;">
+        <input type="search" id="fm-search" placeholder="过滤当前目录..." autocomplete="off" data-lpignore="true" data-1p-ignore="true" style="width:170px;">
         <button class="btn sm primary" id="fm-mkdir">+ 新建文件夹</button>
         <button class="btn sm" id="fm-batch-move" disabled>批量移动</button>
         <button class="btn sm danger" id="fm-batch-trash" disabled>批量移入回收站</button>
@@ -551,8 +551,8 @@
             <option value="generic">通用 JSON Webhook</option>
           </select>
         </label>
-        <label class="field"><span>Webhook URL（保存于 ~/.config/lab532-vrk/notify.json）</span><input type="text" id="nf-url" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..."></label>
-        <label class="field"><span>加签 Secret（钉钉 SEC... / Telegram chat_id，可选）</span><input type="password" id="nf-secret" placeholder="留空表示保留原密钥或不使用加签"></label>
+        <label class="field"><span>Webhook URL（保存于 ~/.config/lab532-vrk/notify.json）</span><input type="text" id="nf-url" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..." autocomplete="off" data-lpignore="true" data-1p-ignore="true"></label>
+        <label class="field"><span>加签 Secret（钉钉 SEC... / Telegram chat_id，可选）</span><input type="text" id="nf-secret" class="secret-input" placeholder="留空表示保留原密钥或不使用加签" autocomplete="off" spellcheck="false" autocapitalize="off" autocorrect="off" data-lpignore="true" data-1p-ignore="true"></label>
         <label class="field"><span>自定义关键词（钉钉安全设置，默认 VRK）</span><input type="text" id="nf-keyword" value="VRK" placeholder="VRK"></label>
         <label class="field"><span>同类告警冷却时间 (秒)</span><input type="number" id="nf-cooldown" value="1800" min="30" step="60"></label>
         <label class="field"><span>GPU 空转告警阈值 (秒)</span><input type="number" id="nf-idle-sec" value="300" min="30" step="30"></label>
@@ -607,7 +607,7 @@
     </div>
 
     <div class="card mt">
-      <h3>Lab532-VisionResearchKit 模块路线图 (v0.8.1)</h3>
+      <h3>Lab532-VisionResearchKit 模块路线图 (v0.8.2)</h3>
       <table>
         <thead><tr><th>模块</th><th>状态</th><th>功能</th></tr></thead>
         <tbody>
@@ -628,7 +628,7 @@
     <div class="card">
       <h3>使用指南与按钮说明书</h3>
       <div class="help-search-row">
-        <input type="search" id="help-search" placeholder="搜索模块、按钮、快捷键或概念（如 EV、LSC、LaTeX、R0、EMA）..." style="flex:1;min-width:260px;">
+        <input type="search" id="help-search" placeholder="搜索模块、按钮、快捷键或概念（如 EV、LSC、LaTeX、R0、EMA）..." autocomplete="off" data-lpignore="true" data-1p-ignore="true" style="flex:1;min-width:260px;">
         <button class="btn sm" id="btn-help-clear">清空搜索</button>
       </div>
       <div id="help-toc" class="help-toc"></div>
@@ -723,7 +723,7 @@
       <select id="bm-root"></select>
       <button class="btn sm" id="bm-up">↑ 上一级</button>
       <span id="bm-cur" class="mono muted" style="font-size:12px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">/</span>
-      <input type="search" id="bm-filter" placeholder="过滤名称..." style="width:140px;">
+      <input type="search" id="bm-filter" placeholder="过滤名称..." autocomplete="off" data-lpignore="true" data-1p-ignore="true" style="width:140px;">
     </div>
     <div id="bm-list" class="modal-list"></div>
     <div class="modal-foot">
@@ -813,7 +813,7 @@
 <div id="cmdk-backdrop" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="全局快搜">
   <div class="modal-box cmdk-box">
     <div class="cmdk-input-wrap">
-      <input type="search" id="cmdk-input" placeholder="输入关键词：实验名 / 别名 / 标签 / tmux / HTML / 页面跳转…" autocomplete="off">
+      <input type="search" id="cmdk-input" placeholder="输入关键词：实验名 / 别名 / 标签 / tmux / HTML / 页面跳转…" autocomplete="off" data-lpignore="true" data-1p-ignore="true">
       <button class="btn sm" id="cmdk-close">Esc</button>
     </div>
     <div id="cmdk-list" class="cmdk-list"></div>
@@ -833,7 +833,7 @@
   <div class="modal-box" style="width:min(780px,96vw);max-height:82vh;">
     <div class="modal-head glass"><span id="vt-title">按项目层级选择结果目录</span><button class="btn sm" id="vt-close">关闭</button></div>
     <div class="modal-bar">
-      <input type="search" id="vt-search" placeholder="搜索项目 / 实验 / 数据集 / iter..." style="flex:1;">
+      <input type="search" id="vt-search" placeholder="搜索项目 / 实验 / 数据集 / iter..." autocomplete="off" data-lpignore="true" data-1p-ignore="true" style="flex:1;">
       <button class="btn sm" id="vt-expand-all">全展开</button>
       <button class="btn sm" id="vt-collapse-all">全折叠</button>
     </div>
@@ -848,10 +848,10 @@
   </div>
 </div>
 
-<script src="/static/help_data.js?v=0.8.1"></script>
-<script src="/static/app.js?v=0.8.1"></script>
-<script src="/static/control_center.js?v=0.8.1"></script>
-<script src="/static/productivity.js?v=0.8.1"></script>
-<script src="/static/ux_tree.js?v=0.8.1"></script>
+<script src="/static/help_data.js?v=0.8.2"></script>
+<script src="/static/app.js?v=0.8.2"></script>
+<script src="/static/control_center.js?v=0.8.2"></script>
+<script src="/static/productivity.js?v=0.8.2"></script>
+<script src="/static/ux_tree.js?v=0.8.2"></script>
 </body>
 </html>
