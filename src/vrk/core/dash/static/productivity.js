@@ -402,6 +402,7 @@
     if (gainWrap) gainWrap.style.display = "inline-block";
     if (imgR) {
       imgR.style.display = "block";
+      imgR.onerror = () => { if (P.abResidualOn) toast("残差热力图加载失败"); };
       if (key !== _lastResidualKey) {
         _lastResidualKey = key;
         imgR.src = `/api/ab/residual?root_a=${f.root_a}&path_a=${encodeURIComponent(f.path_a)}&root_b=${f.root_b}&path_b=${encodeURIComponent(f.path_b)}&gain=${P.abGain}&ev=${f.ev}&t=${Date.now()}`;

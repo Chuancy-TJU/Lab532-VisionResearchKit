@@ -1185,6 +1185,29 @@ tr.group-row td {
   user-select: none;
 }
 .tree-row:hover td { background: var(--fill-2); }
+.tree-label-sticky {
+  position: sticky;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.exp-table th, .exp-table td { padding: 8px 8px; }
+.exp-table td:nth-child(4) {
+  min-width: 210px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.exp-table td:nth-child(8) {
+  max-width: 175px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.html-table th, .html-table td { padding: 8px 10px; }
+.html-table td:nth-child(3), .html-table td:nth-child(4) {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
 .tree-picker-hdr {
   display: flex;
   align-items: center;

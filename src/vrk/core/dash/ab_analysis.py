@@ -157,12 +157,21 @@ def _to_luma(rgb_u8: Any) -> Any:
     return 0.2126 * f[..., 0] + 0.7152 * f[..., 1] + 0.0722 * f[..., 2]
 
 
-def _b64_map(arr_norm: Any, lut: Any) -> str:
+def _b64_map(arr_norm: Any, lut: Any, max_side: int = 512) -> str:
     import numpy as np  # type: ignore
+    from PIL import Image  # type: ignore
 
     idx = np.clip((arr_norm * 255.0).astype(np.int32), 0, 255)
-    png = _encode_png(lut[idx])
-    return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    img = Image.fromarray(lut[idx], mode="RGB")
+    w, h = img.size
+    if max(w, h) > max_side:
+        scale = float(max_side) / float(max(w, h))
+        nw = max(1, int(round(w * scale)))
+        nh = max(1, int(round(h * scale)))
+        img = img.resize((nw, nh), Image.Resampling.BILINEAR)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def compute_roi_fft(
@@ -199,6 +208,15 @@ def compute_roi_fft(
     la = _to_luma(rgb_a[y0:y1, x0:x1])
     lb = _to_luma(rgb_b[y0:y1, x0:x1])
     rh, rw = la.shape
+    if max(rh, rw) > 1024:
+        from PIL import Image  # type: ignore
+
+        scale = 1024.0 / float(max(rh, rw))
+        ds_w = max(16, int(round(rw * scale)))
+        ds_h = max(16, int(round(rh * scale)))
+        la = np.asarray(Image.fromarray(la, mode="F").resize((ds_w, ds_h), Image.Resampling.BILINEAR), dtype=np.float32)
+        lb = np.asarray(Image.fromarray(lb, mode="F").resize((ds_w, ds_h), Image.Resampling.BILINEAR), dtype=np.float32)
+        rh, rw = la.shape
     win = np.outer(np.hanning(rh).astype(np.float32), np.hanning(rw).astype(np.float32))
     la_w = (la - la.mean()) * win
     lb_w = (lb - lb.mean()) * win

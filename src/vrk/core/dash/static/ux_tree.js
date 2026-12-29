@@ -53,6 +53,17 @@
   };
 
   function saveCollapsed() { saveJsonLS(LS_COLLAPSED, Array.from(UX.collapsed)); }
+  if (!localStorage.getItem("vrk_tree_migrated_v2")) {
+    let changed = false;
+    for (const k of Array.from(UX.collapsed)) {
+      if (/^[a-z]+:r:\d+$/.test(k)) {
+        UX.collapsed.delete(k);
+        changed = true;
+      }
+    }
+    if (changed) saveCollapsed();
+    try { localStorage.setItem("vrk_tree_migrated_v2", "1"); } catch {}
+  }
   function rootLabel(rootIdx) {
     const ov = S()?.overview;
     const names = ov?.root_names || [];
@@ -138,8 +149,8 @@
       out.push(
         `<tr class="group-row tree-row" data-tree-toggle="${esc(fullKey)}">` +
         `<td colspan="${colSpan}" style="padding-left:${pad}px;cursor:pointer;">` +
-        `<span class="tree-chev">${isCol ? "▸" : "▾"}</span>${icon}<strong>${esc(n.name)}</strong> ` +
-        `<span class="muted">(${n.count})</span></td></tr>`
+        `<span class="tree-label-sticky"><span class="tree-chev">${isCol ? "▸" : "▾"}</span>${icon}<strong>${esc(n.name)}</strong> ` +
+        `<span class="muted">(${n.count})</span></span></td></tr>`
       );
       if (isCol) continue;
       if (n.items && n.items.length) {

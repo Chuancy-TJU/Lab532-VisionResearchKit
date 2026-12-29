@@ -370,10 +370,10 @@
         `<td><button class="star-btn ${m.starred ? "on" : ""}" data-estar="${esc(e.id)}" title="标星">${m.starred ? "★" : "☆"}</button></td>` +
         `<td><span class="pill ${esc(e.status)}" title="${esc(e.status_reason || "")}">${esc(e.status)}</span></td>` +
         `<td><div>${title}</div><div class="muted mono" style="font-size:var(--text-caption);">${esc(e.rel_dir)}</div>${renderMetaChips(m)}</td>` +
-        `<td style="min-width:140px;"><div class="stat-row"><span>${e.iter != null ? e.iter.toLocaleString() : "?"} / ${e.total_iter != null ? e.total_iter.toLocaleString() : "?"}</span><strong>${pct}</strong></div><div class="bar ${e.status === "error" ? "crit" : (e.status === "running" ? "ok" : "accent")}"><div style="width:${e.progress_pct || 0}%;"></div></div></td>` +
+        `<td style="min-width:118px;width:126px;"><div class="stat-row"><span>${e.iter != null ? e.iter.toLocaleString() : "?"} / ${e.total_iter != null ? e.total_iter.toLocaleString() : "?"}</span><strong>${pct}</strong></div><div class="bar ${e.status === "error" ? "crit" : (e.status === "running" ? "ok" : "accent")}"><div style="width:${e.progress_pct || 0}%;"></div></div></td>` +
         `<td class="mono">${e.iter_time != null ? e.iter_time + "s/it" : "-"}<div class="muted" style="font-size:var(--text-caption);">ETA ${esc(e.eta || "-")}</div></td>` +
         `<td class="mono">${esc(fmtNum(e.lr))}</td>` +
-        `<td class="mono" style="font-size:var(--text-caption);max-width:220px;">${metPairs || "-"}</td>` +
+        `<td class="mono" style="font-size:var(--text-caption);max-width:175px;">${metPairs || "-"}</td>` +
         `<td style="white-space:nowrap;"><button class="btn sm primary" data-edet="${esc(e.id)}">详情</button> <button class="btn sm" data-tail="${esc(e.id)}" data-name="${esc(e.name)}">日志</button> <button class="btn sm" data-curve="${esc(e.id)}">曲线</button></td>` +
         `</tr>`
       );
@@ -384,7 +384,7 @@
       const rest = cc.expPinRunning ? filtered.filter((e) => e.status !== "running") : filtered;
       let html = "";
       if (runningPinned.length) {
-        html += `<tr class="group-row"><td colspan="9">⚡ 运行中置顶 (${runningPinned.length})</td></tr>` + runningPinned.map(renderRow).join("");
+        html += `<tr class="group-row"><td colspan="9"><span class="tree-label-sticky">⚡ 运行中置顶 (${runningPinned.length})</span></td></tr>` + runningPinned.map(renderRow).join("");
       }
       const tree = window.VRK_UX.buildPathTree(rest, (e) => e.root_idx || 0, (e) => dirOf(e.rel_dir) === "/" ? "" : dirOf(e.rel_dir));
       html += window.VRK_UX.renderTreeRows(tree, "exp", 9, (e) => renderRow(e)).join("");

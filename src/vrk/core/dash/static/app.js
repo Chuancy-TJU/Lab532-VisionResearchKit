@@ -497,6 +497,8 @@
     const sliderRow = $("ab-slider-row");
     if (state.abMode === "residual") {
       const gain = window.VRK_PROD?.getResidualGain ? window.VRK_PROD.getResidualGain() : 5;
+      $("ab-img-b").style.opacity="0";
+      $("ab-layer-a").style.opacity="0";
       $("ab-divider").style.display="none";
       if (sliderRow) sliderRow.style.display="none";
       $("ab-tag-a").textContent=`残差 |A - B| ×${gain}`;
@@ -505,12 +507,16 @@
     } else if (state.abMode === "slider") {
       if (state.abLabelA) $("ab-tag-a").textContent = state.abLabelA;
       if (state.abLabelB) $("ab-tag-b").textContent = state.abLabelB;
+      $("ab-img-b").style.opacity="1";
+      $("ab-layer-a").style.opacity="1";
       $("ab-layer-a").style.clipPath=`inset(0 ${100-state.abSplit}% 0 0)`; $("ab-divider").style.display="block"; $("ab-divider").style.left=`${state.abSplit}%`;
       if (sliderRow) sliderRow.style.display="flex";
       $("ab-slider").value=String(state.abSplit); $("ab-tag-a").style.opacity="1"; $("ab-tag-b").style.opacity="1";
     } else {
       if (state.abLabelA) $("ab-tag-a").textContent = state.abLabelA;
       if (state.abLabelB) $("ab-tag-b").textContent = state.abLabelB;
+      $("ab-img-b").style.opacity="1";
+      $("ab-layer-a").style.opacity="1";
       $("ab-layer-a").style.clipPath=state.abShowA?"inset(0 0 0 0)":"inset(0 100% 0 0)"; $("ab-divider").style.display="none";
       if (sliderRow) sliderRow.style.display="none";
       $("ab-tag-a").style.opacity=state.abShowA?"1":"0.2"; $("ab-tag-b").style.opacity=state.abShowA?"0.2":"1";
