@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lab532-vision-research-kit"
-version = "0.8.0"
+version = "0.8.1"
 description = "Lab532-VisionResearchKit: zero-invasive, AI-native research toolkit for computational imaging & low-level vision (RGB/HDR, RAW, Event, Video)"
 readme = "README.md"
 requires-python = ">=3.9"
